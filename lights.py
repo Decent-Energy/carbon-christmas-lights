@@ -138,6 +138,39 @@ else:
     strip = neopixel.NeoPixel(machine.Pin(config.LED_PIN), config.LED_COUNT)
 
 
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun",
+          "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def clock_from_web():
+    """Set the clock from the Date header of an HTTPS reply, for networks that
+    block NTP (UDP port 123), as some guest networks do. Good to a second or
+    so, which is plenty for asking the API for half-hour periods."""
+    response = requests.get("https://api.carbonintensity.org.uk/intensity", timeout=20)
+    try:
+        date = response.headers.get("Date") or response.headers.get("date")
+    finally:
+        response.close()
+    if not date:
+        raise RuntimeError("no Date header to set the clock from")
+    # e.g. "Sat, 21 Nov 2026 17:35:09 GMT"
+    _, day, month, year, hms, _ = date.split()
+    hour, minute, second = (int(part) for part in hms.split(":"))
+    year, month, day = int(year), MONTHS.index(month) + 1, int(day)
+    weekday = time.gmtime(time.mktime((year, month, day, 0, 0, 0, 0, 0)))[6]
+    machine.RTC().datetime((year, month, day, weekday, hour, minute, second, 0))
+
+
+def set_clock():
+    """Set the clock to UTC, which the API expects: by NTP, or from the web."""
+    try:
+        ntptime.settime()
+    except Exception as error:
+        print("NTP failed (%s); setting the clock from the web instead" % error)
+        clock_from_web()
+    print("Clock set: %04d-%02d-%02d %02d:%02d:%02d UTC" % time.gmtime()[:6])
+
+
 def show(colours, offset=0):
     n = len(strip)
     strip.fill(OFF)
@@ -205,7 +238,7 @@ def main():
                 if serving:
                     print("Web page at http://%s/" % remote.wlan.ifconfig()[0])
             if last_ntp is None or time.time() - last_ntp > NTP_RESYNC_S:
-                ntptime.settime()  # sets the clock to UTC, which the API expects
+                set_clock()
                 last_ntp = time.time()
             remote.check_for_update()  # restarts the Pico if it installs new code
             colours = fetch_colours()
