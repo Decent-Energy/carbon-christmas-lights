@@ -12,7 +12,7 @@ from them; copy lights.py again after changing a colour.
 import time
 
 import config
-from lights import INDEX_COLOURS, OFF, brightness, scale, show, strip
+from lights import INDEX_COLOURS, OFF, brightness, colour_status, scale, show, strip
 
 # MicroPython dictionaries don't keep their order, so spell it out here.
 BANDS = ("very low", "low", "moderate", "high", "very high")
@@ -44,6 +44,8 @@ for band in BANDS:
     print("  %-9s %s" % (band, colour))
     strip.fill(colour)
     strip.write()
+    if colour_status:  # the Plasma's status light shows the same colour
+        colour_status.show(INDEX_COLOURS[band])
     time.sleep(FILL_HOLD_S)
 
 print("All colours side by side, very low first, for", BLOCKS_HOLD_S, "seconds")
@@ -52,4 +54,6 @@ time.sleep(BLOCKS_HOLD_S)
 
 strip.fill(OFF)
 strip.write()
+if colour_status:
+    colour_status.show(OFF)
 print("Done")

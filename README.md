@@ -4,8 +4,7 @@ A string of 100 fairy lights that shows how clean or dirty Great Britain's
 electricity has been over the last 50 hours. Each light is one half-hour.
 Green means the power was low-carbon; red means it was carbon-heavy.
 
-Built by [Decent Energy](https://www.decentenergy.io) for the Christmas tree
-in the foyer of the Cambridge Institute for Sustainability Leadership (CISL).
+Built by [Decent Energy](https://www.decentenergy.io).
 
 ## What you are looking at
 

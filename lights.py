@@ -24,8 +24,13 @@ import config
 import web     # serves index.html, the page that explains the lights
 
 PERIOD_S = 30 * 60          # the API reports in half-hour periods
-SCROLL_LOOPS = 4            # times the pattern runs round the string after an update
-SCROLL_DELAY_S = 0.3        # pause between scroll steps
+# After each update the pattern runs round the string, then holds still: a
+# longer show at power-up, a quick loop at each half-hourly refresh.
+# config.py can override any of these.
+STARTUP_SCROLL_LOOPS = getattr(config, "STARTUP_SCROLL_LOOPS", 4)
+STARTUP_SCROLL_DELAY_S = getattr(config, "STARTUP_SCROLL_DELAY", 0.05)   # 4 loops of 100: about 20 s
+REFRESH_SCROLL_LOOPS = getattr(config, "REFRESH_SCROLL_LOOPS", 1)
+REFRESH_SCROLL_DELAY_S = getattr(config, "REFRESH_SCROLL_DELAY", 0.05)   # 1 loop of 100: about 5 s
 RETRY_DELAY_S = 60          # wait after a failed update
 SETTLE_S = 90               # wait after a period starts before asking for it
 NTP_RESYNC_S = 12 * 60 * 60
@@ -36,7 +41,7 @@ INDEX_COLOURS = {
     "very low": (0, 110, 0),     # dark green
     "low": (90, 255, 0),         # light green
     "moderate": (255, 180, 0),   # yellow
-    "high": (255, 80, 0),        # amber
+    "high": (255, 120, 0),       # amber
     "very high": (255, 0, 0),    # red
 }
 OFF = (0, 0, 0)
@@ -138,6 +143,46 @@ else:
     strip = neopixel.NeoPixel(machine.Pin(config.LED_PIN), config.LED_COUNT)
 
 
+class ColourStatus:
+    """The Plasma's colour status light, showing the newest half-hour's colour,
+    so the board can be tested without the string. Each of its red, green and
+    blue parts lights when its pin is low."""
+
+    def __init__(self, level):
+        self._level = level
+        self._pwm = [machine.PWM(machine.Pin(name), freq=1000) for name in ("LED_R", "LED_G", "LED_B")]
+        self.show(OFF)
+
+    def show(self, colour):
+        for pwm, c in zip(self._pwm, colour):
+            # gamma-correct so amber and yellow look different on a single LED
+            pwm.duty_u16(65535 - int(65535 * self._level * (c / 255) ** 2.2))
+
+
+# On the Plasma the status light shows the newest period's colour, or goes off
+# when an update fails; on the Pico it is the plain green LED, on while working.
+colour_status = None
+if getattr(config, "STATUS_COLOUR", True) and hasattr(machine.Pin.board, "LED_R"):
+    try:
+        colour_status = ColourStatus(getattr(config, "STATUS_BRIGHTNESS", 0.3))
+    except Exception as error:
+        print("Colour status light not available:", error)
+
+
+def status_ok(index):
+    if colour_status:
+        colour_status.show(INDEX_COLOURS.get(index, OFF))
+    else:
+        remote.status_led.on()
+
+
+def status_failed():
+    if colour_status:
+        colour_status.show(OFF)
+    else:
+        remote.status_led.off()
+
+
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun",
           "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
@@ -200,9 +245,10 @@ def fetch_colours():
     level = brightness()
     print("Brightness", level)
     colours = colours_from_entries(entries, config.LED_COUNT, level)
+    latest = (entries[-1].get("intensity") or {}).get("index")
     del entries
     gc.collect()
-    return colours
+    return colours, latest
 
 
 def hold(seconds):
@@ -218,17 +264,18 @@ def hold(seconds):
         strip.write()
 
 
-def animate(colours):
-    for _ in range(SCROLL_LOOPS):
+def animate(colours, loops, delay_s):
+    for _ in range(loops):
         for offset in range(len(strip)):
             show(colours, offset)
-            web.sleep(SCROLL_DELAY_S)
+            web.sleep(delay_s)
     show(colours)  # settle with the oldest period on the first LED
 
 
 def main():
     show([])  # clear whatever the string powered up showing
     last_ntp = None
+    first_show = True
     serving = False
     while True:
         try:
@@ -241,16 +288,20 @@ def main():
                 set_clock()
                 last_ntp = time.time()
             remote.check_for_update()  # restarts the Pico if it installs new code
-            colours = fetch_colours()
+            colours, latest = fetch_colours()
         except Exception as error:  # keep the current display and try again
             print("Update failed:", error)
-            remote.status_led.off()
+            status_failed()
             hold(RETRY_DELAY_S)
             continue
 
         remote.confirm()  # a full refresh worked, so keep any newly installed code
-        remote.status_led.on()
-        animate(colours)
+        status_ok(latest)
+        if first_show:
+            animate(colours, STARTUP_SCROLL_LOOPS, STARTUP_SCROLL_DELAY_S)
+            first_show = False
+        else:
+            animate(colours, REFRESH_SCROLL_LOOPS, REFRESH_SCROLL_DELAY_S)
 
         # Hold the display until shortly after the next half-hour begins.
         now = time.time()
