@@ -116,15 +116,39 @@ from how much the turbines and panels are producing.
 
 Three ways to show it:
 
+- **From Vercel (recommended):** the `site/` folder is a standalone copy of
+  the page for hosting on the web. Use this when the board is on an IoT or
+  guest network that stops devices talking to each other, which blocks the
+  board's own page. See [Hosting on Vercel](#hosting-on-vercel).
 - **From the board:** browse to `http://carbon-plasma.local/`, or to the IP
   address the board prints at start-up. The viewing device must be on the
-  same network as the board and have internet access.
-- **From a file:** open `index.html` in a browser. Nothing else is needed.
-- **From a web host:** it is one self-contained file, so any static host
-  works, including GitHub Pages.
+  same network as the board, that network must let devices reach each
+  other, and the viewer needs internet access.
+- **From a file:** open `index.html` or `site/index.html` in a browser.
+  Nothing else is needed.
 
 The page loads its fonts from Google Fonts and falls back to system fonts
 without them.
+
+### Hosting on Vercel
+
+The lights and the page both read the Carbon Intensity API directly, so the
+hosted page needs nothing from the board and shows the same colours.
+
+1. In Vercel, add a new project and import this repository.
+2. Set **Root Directory** to `site`. Leave the framework as **Other** and the
+   build and output settings empty: there is no build step.
+3. Under **Settings → Git**, set the production branch to the branch you
+   deploy from (for example `plasma-2350`).
+4. Point the foyer screen at the project's URL.
+
+Or, from the `site` folder, run `vercel --prod` with the Vercel CLI.
+
+`site/index.html` is separate from the board's `index.html`, so it can grow
+without regard to the board's memory. A screen left open reloads the page
+once a day to pick up new deployments. `site/vercel.json` sets the security
+headers; if the page starts loading anything from a new domain, add it to
+the `Content-Security-Policy` there.
 
 ## Hardware
 
