@@ -106,7 +106,9 @@ Decent Energy's brand style. It shows:
 - a short answer worked out from the live generation mix, for example that
   gas is generating most of the power because there has been little wind
 - the current carbon intensity, with a bulb in the matching colour
-- the string of 100 lights as it currently appears on the tree, each marked
+- the string of 100 lights drawn as one continuous strand, from the oldest
+  at the bottom right to the newest at the end of the top row, with tags for
+  when it starts, 36, 24, 12 and 6 hours ago, and now; each light is marked
   with its code (DG, LG, Y, A or R) so the colours can be told apart without
   relying on red and green
 - where the electricity is coming from right now: one bar split by source,

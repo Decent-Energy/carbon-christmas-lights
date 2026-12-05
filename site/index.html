@@ -67,7 +67,10 @@
   #string .code { font-family: var(--font-ui); font-weight: 700; fill: var(--de-blue-900); pointer-events: none; }
   .bulb { display: flex; align-items: center; justify-content: center; }
   .bulb span { font: 700 calc(var(--bulb-w, 120px) * .34)/1 var(--font-ui); color: var(--de-blue-900); letter-spacing: .02em; }
-  #string .tick { font: 600 9px var(--font-ui); letter-spacing: .14em; text-transform: uppercase; fill: var(--de-blue-300); }
+  #string .tag rect { fill: rgba(5, 52, 73, .92); stroke: rgba(139, 179, 204, .55); stroke-width: 1; }
+  #string .tag text { font-family: var(--font-ui); font-weight: 600; letter-spacing: .05em; fill: var(--de-cream); }
+  #string .tag.key text { fill: var(--de-green-500); }
+  #string .leader { stroke: rgba(139, 179, 204, .55); stroke-width: 1; }
   @media (prefers-reduced-motion: no-preference) {
     #string .halo { animation: twinkle 3.6s ease-in-out infinite; }
     #string .now-ring { animation: pulse 2.4s ease-out infinite; transform-box: fill-box; transform-origin: center; }
@@ -75,7 +78,6 @@
   @keyframes twinkle { 50% { opacity: .22; } }
   @keyframes pulse { from { transform: scale(1); opacity: .9; } to { transform: scale(2.4); opacity: 0; } }
   .caption { display: flex; justify-content: space-between; gap: 16px; margin-top: clamp(6px, 1.2vh, 14px); }
-  .caption.start { margin: 0 0 clamp(6px, 1.2vh, 14px); }   /* sits above the string, beside the first light */
 
   .bottom { display: grid; grid-template-columns: 1fr auto; gap: clamp(20px, 4vw, 72px); align-items: end; }
   .mix { display: flex; gap: clamp(18px, 3.2vw, 64px); flex-wrap: wrap; margin-top: 10px; }
@@ -154,9 +156,8 @@
   </section>
 
   <section class="garland">
-    <div class="caption start meta"><span id="oldest">50 hours ago</span></div>
     <svg id="string" role="img" aria-label="The string of 100 lights"></svg>
-    <div class="caption meta"><span>Each light is one half-hour of Britain's electricity</span><span id="newest">Now</span></div>
+    <div class="caption meta"><span>Each light is one half-hour of Britain's electricity, oldest at the bottom right, newest at the end</span></div>
   </section>
 
   <section class="bottom">
@@ -199,6 +200,7 @@
   function cssVar(band) { return band ? "var(--" + band.replace(" ", "-") + ")" : "var(--unknown)"; }
   function iso(d) { return d.toISOString().slice(0, 16) + "Z"; }
   function fmt(opts) { return new Intl.DateTimeFormat("en-GB", Object.assign({ timeZone: "Europe/London" }, opts)); }
+  var fDate = fmt({ weekday: "short", day: "numeric", month: "short" });
   var fDay = fmt({ weekday: "long" }), fTime = fmt({ hour: "2-digit", minute: "2-digit", hour12: false });
   function londonHour(d) { return parseInt(fmt({ hour: "2-digit", hour12: false }).format(d), 10) % 24; }
   function pct(x) { return Math.round(x) + "%"; }
@@ -302,34 +304,49 @@
     return { headline: headline, why: s };
   }
 
-  // The string, drawn as swags of ten lights; two rows on a wide screen, more on a narrow one.
+  // The string, drawn as one continuous strand: the oldest light at the bottom right, running left,
+  // round the end and back to the right, row by row up to the newest. Tags mark when the string
+  // starts, a few points back in time, and now.
   function drawString() {
     var el_ = $("string"), w = el_.clientWidth || 1000;
     var tall = window.innerHeight > window.innerWidth;
-    var rows = tall ? 5 : w >= 900 ? 2 : 4;
-    var perRow = Math.ceil(periods.length / rows), swag = perRow % 10 === 0 ? 10 : 5;
-    var W = w >= 900 ? 1000 : w, pad = 14, step = (W - 2 * pad) / (perRow - 1);   // narrow screens draw at 1:1
-    var big = tall && W === 1000;   // a large portrait screen: bigger bulbs, deeper swags
-    var r = Math.min(step * 0.4, big ? 15 : 9), dip = Math.min(big ? 22 : 13, step * 0.7), rowH = r * 2 + (big ? 46 : 34);
-    var H = rows * rowH + 6;
+    var n = periods.length, rows = tall ? 5 : w >= 900 ? 2 : 4;
+    var perRow = Math.ceil(n / rows), swag = perRow % 10 === 0 ? 10 : 5;
+    var W = w >= 900 ? 1000 : w;                       // narrow screens draw at 1:1
+    var big = tall && W === 1000;                      // a large portrait screen: bigger lights and tags
+    var fs = big ? 16 : W === 1000 ? 9.5 : 10, tagH = fs * 1.8;
+    var maxR = big ? 14 : 9, dip = big ? 18 : 11;
+    var r = maxR, rowH, R, pad, step;
+    for (var pass = 0; pass < 2; pass += 1) {          // the turns at the ends need room, which narrows the lights
+      rowH = 2 * r + dip + tagH + 10; R = rowH / 2; pad = R + r + 4;
+      step = (W - 2 * pad) / (perRow - 1);
+      r = Math.min(step * 0.44, maxR);
+    }
+    rowH = 2 * r + dip + tagH + 10; R = rowH / 2;
+    var top = tagH + 10 + r, H = top + (rows - 1) * rowH + r + dip + 8;
+    function base(k) { return top + (rows - 1 - k) * rowH; }   // row 0 is the bottom row
+    function place(i) {
+      var k = Math.floor(i / perRow), c = i % perRow, t = (c % swag) / (swag - 1);
+      return { k: k, x: k % 2 === 0 ? W - pad - c * step : pad + c * step, y: base(k) + dip * Math.sin(Math.PI * t) };
+    }
     el_.setAttribute("viewBox", "0 0 " + W + " " + H);
     var nodes = [], defs = svg("defs", {}), blur = svg("filter", { id: "glow", x: "-150%", y: "-150%", width: "400%", height: "400%" });
     blur.append(svg("feGaussianBlur", { stdDeviation: r * 0.9 })); defs.append(blur); nodes.push(defs);
-    var lastDay = null;
+
+    // the wire: a lead from the right-hand edge to the first light, then through every light, turning at the ends
+    var first = place(0), d = "M" + W + " " + first.y.toFixed(1) + "L" + first.x.toFixed(1) + " " + first.y.toFixed(1), prev = first;
+    for (var i = 1; i < n; i += 1) {
+      var p = place(i);
+      if (p.k !== prev.k) d += "A" + R.toFixed(1) + " " + R.toFixed(1) + " 0 0 " + (prev.k % 2 === 0 ? 1 : 0) + " " + p.x.toFixed(1) + " " + p.y.toFixed(1);
+      else d += "L" + p.x.toFixed(1) + " " + p.y.toFixed(1);
+      prev = p;
+    }
+    nodes.push(svg("path", { "class": "wire", d: d }));
+
     var showCodes = r * (el_.clientWidth || W) / W >= 7;   // skip the letters where the lights are too small to read them
     periods.forEach(function (p, i) {
-      var row = Math.floor(i / perRow), col = i % perRow;
-      var x = pad + col * step, t = (col % swag) / (swag - 1);
-      var y = row * rowH + r + 6 + dip * Math.sin(Math.PI * t);
-      if (col === 0) {   // the wire for this row, hung in swags
-        var d = "", cols = Math.min(perRow, periods.length - i);
-        for (var c = 0; c < cols; c += 1) {
-          var tt = (c % swag) / (swag - 1);
-          d += (c ? "L" : "M") + (pad + c * step).toFixed(1) + " " + (row * rowH + r + 6 + dip * Math.sin(Math.PI * tt)).toFixed(1);
-        }
-        nodes.push(svg("path", { "class": "wire", d: d }));
-      }
-      var colour = cssVar(p.index), last = i === periods.length - 1;
+      var at = place(i), x = at.x, y = at.y;
+      var colour = cssVar(p.index), last = i === n - 1;
       var halo = svg("circle", { "class": "halo", cx: x, cy: y, r: r * 1.5, fill: colour, filter: "url(#glow)" });
       halo.style.animationDelay = (-(i * 37 % 36) / 10) + "s";
       nodes.push(halo);
@@ -343,17 +360,26 @@
           "font-size": (last ? r * 1.15 : r) * (code.length > 1 ? 0.95 : 1.2) });
         text.textContent = code; nodes.push(text);
       }
-      var day = fDay.format(p.from);
-      if (lastDay !== null && day !== lastDay && col > 1 && col < perRow - 2) {   // mark midnight
-        var tick = svg("text", { "class": "tick", x: x, y: row * rowH + r * 2 + dip + (big ? 34 : 22), "text-anchor": "middle" });
-        if (big) tick.style.fontSize = "17px";
-        tick.textContent = day; nodes.push(tick);
-      }
-      lastDay = day;
     });
+
+    // tags above the lights they mark
+    var tags = [{ i: 0, text: "Starts " + fDate.format(periods[0].from) + ", " + fTime.format(periods[0].from), key: true }];
+    [36, 24, 12, 6].forEach(function (h) { var i = n - 1 - h * 2; if (i > 3) tags.push({ i: i, text: h + " hours ago" }); });
+    tags.push({ i: n - 1, text: "Now", key: true });
+    tags.forEach(function (tag) {
+      var at = place(tag.i), tw = tag.text.length * fs * 0.6 + fs * 1.4;
+      var bottom = at.y - r * (tag.i === n - 1 ? 1.15 : 1) - 5, cx = Math.min(Math.max(at.x, tw / 2 + 2), W - tw / 2 - 2);
+      var g = svg("g", { "class": "tag" + (tag.key ? " key" : "") });
+      g.append(svg("line", { "class": "leader", x1: at.x, y1: bottom, x2: at.x, y2: at.y - r }));
+      g.append(svg("rect", { x: cx - tw / 2, y: bottom - tagH, width: tw, height: tagH, rx: tagH / 2 }));
+      var label = svg("text", { x: cx, y: bottom - tagH / 2, "text-anchor": "middle", "dominant-baseline": "central", "font-size": fs });
+      label.textContent = tag.text; g.append(label);
+      nodes.push(g);
+    });
+
     el_.replaceChildren.apply(el_, nodes);
     var counts = {}; periods.forEach(function (p) { counts[p.index] = (counts[p.index] || 0) + 1; });
-    el_.setAttribute("aria-label", "The string of " + periods.length + " lights, oldest first: " +
+    el_.setAttribute("aria-label", "The string of " + n + " lights, oldest at the bottom right, newest at the end of the top row: " +
       listJoin(BANDS.filter(function (b) { return counts[b]; }).map(function (b) { return counts[b] + " " + COLOUR[b]; })));
   }
 
@@ -371,8 +397,6 @@
     $("bulbcode").textContent = CODE[now.index] || "";
     $("value").textContent = now.value != null ? now.value : "–";
     $("unit").textContent = "g CO₂ per kWh · " + (now.index || "no rating");
-    $("oldest").textContent = "Starts " + fDay.format(periods[0].from) + " " + fTime.format(periods[0].from) + " ↓";
-    $("newest").textContent = "Now ↑";
     $("updated").textContent = "updated " + fTime.format(new Date());
     drawString();
 
@@ -396,13 +420,16 @@
           seg.style.flex = "0 1 " + m[f] + "%";
           seg.title = name + " " + pct(m[f]);
           if (m[f] >= 16) seg.append(el("span", name + " " + pct(m[f])));   // label the segments wide enough to hold one
-          else if (m[f] >= 3) seg.append(el("span", g.code));                  // narrower ones carry just the colour's code
+          else if (m[f] >= (g.code.length > 1 ? 5 : 3)) seg.append(el("span", g.code));   // narrower ones carry just the colour's code
           segments.push(seg);
           names.push(name + " " + pct(m[f]));
         });
       });
       mix.replaceChildren.apply(mix, stats);
       bar.replaceChildren.apply(bar, segments);
+      Array.prototype.forEach.call(bar.querySelectorAll("span"), function (label) {   // drop labels their segment is too narrow for
+        if (label.offsetWidth > label.parentNode.clientWidth) label.remove();
+      });
       bar.setAttribute("aria-label", "Share of electricity by source: " + names.join(", "));
       key.textContent = "Left to right: " + names.join(" · ");
     } else {
