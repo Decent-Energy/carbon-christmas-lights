@@ -109,7 +109,10 @@ Decent Energy's brand style. It shows:
 - the string of 100 lights as it currently appears on the tree, each marked
   with its code (DG, LG, Y, A or R) so the colours can be told apart without
   relying on red and green
-- the four biggest sources of electricity right now
+- where the electricity is coming from right now: one bar split by source,
+  coloured with the lights' own colours by how carbon-heavy each kind is
+  (red R for fossil fuels, amber A for imports and biomass, dark green DG for
+  low carbon), with totals for each kind above it
 
 The page fetches its data in the viewer's browser, straight from the Carbon
 Intensity API, and refreshes itself every half-hour. The data does not
