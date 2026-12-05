@@ -111,10 +111,11 @@ Decent Energy's brand style. It shows:
   when it starts, 36, 24, 12 and 6 hours ago, and now; each light is marked
   with its code (DG, LG, Y, A or R) so the colours can be told apart without
   relying on red and green
-- where the electricity is coming from right now: one bar split by source,
-  coloured with the lights' own colours by how carbon-heavy each kind is
-  (red R for fossil fuels, amber A for imports and biomass, dark green DG for
-  low carbon), with totals for each kind above it
+- where the electricity is coming from right now, headed with the half-hour
+  it covers: one bar split by source, running from cleanest to dirtiest like
+  the colour key, coloured with the lights' own colours by how carbon-heavy
+  each kind is (dark green DG for low carbon, amber A for imports and
+  biomass, red R for fossil fuels), with totals for each kind above it
 
 The page fetches its data in the viewer's browser, straight from the Carbon
 Intensity API, and refreshes itself every half-hour. The data does not

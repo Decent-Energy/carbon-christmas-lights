@@ -155,7 +155,7 @@
 
   <section class="bottom">
     <div>
-      <p class="eyebrow">Where the power is coming from</p>
+      <p class="eyebrow" id="mixtitle">Where the power is coming from right now</p>
       <div class="mix" id="mix"></div>
       <div class="mixbar" id="mixbar" role="img"></div>
       <p class="mixkey meta" id="mixkey"></p>
@@ -180,11 +180,11 @@
   var BANDS = ["very low", "low", "moderate", "high", "very high"];
   var COLOUR = { "very low": "dark green", "low": "light green", "moderate": "yellow", "high": "amber", "very high": "red" };
   var CODE = { "very low": "DG", "low": "LG", "moderate": "Y", "high": "A", "very high": "R" };
-  // Sources grouped by kind, dirtiest first; the bar and the three big numbers follow this order.
+  // Sources grouped by kind, cleanest first to match the colour key; the bar and the three big numbers follow this order.
   var GROUPS = [
-    { name: "Fossil fuels", colour: "var(--fossil)", code: "R", fuels: ["gas", "coal"] },
+    { name: "Low carbon", colour: "var(--clean)", code: "DG", fuels: ["nuclear", "hydro", "wind", "solar"] },
     { name: "Imports & biomass", colour: "var(--other)", code: "A", fuels: ["imports", "biomass", "other"] },
-    { name: "Low carbon", colour: "var(--clean)", code: "DG", fuels: ["nuclear", "hydro", "wind", "solar"] }
+    { name: "Fossil fuels", colour: "var(--fossil)", code: "R", fuels: ["gas", "coal"] }
   ];
   var $ = function (id) { return document.getElementById(id); };
   var periods = [], timer = null;
@@ -376,7 +376,7 @@
   function render() {
     var now = periods[periods.length - 1];
     var withMix = periods.filter(function (p) { return p.mix; });
-    var m = withMix.length ? withMix[withMix.length - 1].mix : null;
+    var mixAt = withMix.length ? withMix[withMix.length - 1] : null, m = mixAt ? mixAt.mix : null;
     var counts = {}; periods.forEach(function (p) { counts[p.index] = (counts[p.index] || 0) + 1; });
     var x = explain(now, m, avgMix(), counts);
 
@@ -421,6 +421,8 @@
         if (label.offsetWidth > label.parentNode.clientWidth) label.remove();
       });
       bar.setAttribute("aria-label", "Share of electricity by source: " + names.join(", "));
+      $("mixtitle").textContent = (mixAt === now ? "Right now" : "Latest") + ", " + fTime.format(mixAt.from) + "–" + fTime.format(mixAt.to) +
+        ": where the power is coming from";
       key.textContent = "Left to right: " + names.join(" · ");
     } else {
       mix.replaceChildren(el("span", "Not available right now"));
