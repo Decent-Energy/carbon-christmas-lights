@@ -8,13 +8,13 @@ Built by [Decent Energy](https://www.decentenergy.io).
 
 ## What you are looking at
 
-| Light colour | Carbon intensity band |
-|---|---|
-| Dark green | Very low |
-| Light green | Low |
-| Yellow | Moderate |
-| Amber | High |
-| Red | Very high |
+| Light colour | Code on the web page | Carbon intensity band |
+|---|---|---|
+| Dark green | DG | Very low |
+| Light green | LG | Low |
+| Yellow | Y | Moderate |
+| Amber | A | High |
+| Red | R | Very high |
 
 - The first light on the string is 50 hours ago; the last is the most recent
   half-hour. Read along the string and you are reading two days of the
@@ -106,7 +106,9 @@ Decent Energy's brand style. It shows:
 - a short answer worked out from the live generation mix, for example that
   gas is generating most of the power because there has been little wind
 - the current carbon intensity, with a bulb in the matching colour
-- the string of 100 lights as it currently appears on the tree
+- the string of 100 lights as it currently appears on the tree, each marked
+  with its code (DG, LG, Y, A or R) so the colours can be told apart without
+  relying on red and green
 - the four biggest sources of electricity right now
 
 The page fetches its data in the viewer's browser, straight from the Carbon
