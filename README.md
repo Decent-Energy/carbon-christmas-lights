@@ -110,7 +110,8 @@ Decent Energy's brand style. It shows:
   at the bottom right to the newest at the end of the top row, with tags for
   when it starts, 36, 24, 12 and 6 hours ago, and now; each light is marked
   with its code (DG, LG, Y, A or R) so the colours can be told apart without
-  relying on red and green
+  relying on red and green, and a key that gives each code's colour name
+  and band
 - where the electricity is coming from right now, headed with the half-hour
   it covers: one bar split by source, running from cleanest to dirtiest like
   the colour key, coloured with the lights' own colours by how carbon-heavy
