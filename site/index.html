@@ -445,7 +445,7 @@
     $("legend").replaceChildren.apply($("legend"), BANDS.map(function (band) {
       var li = el("li"), dot = el("i", CODE[band]); dot.style.setProperty("--c", cssVar(band));
       var words = el("span"), name = COLOUR[band];
-      words.append(el("b", name.charAt(0).toUpperCase() + name.slice(1)), el("small", band.charAt(0).toUpperCase() + band.slice(1)));
+      words.append(el("b", band.charAt(0).toUpperCase() + band.slice(1)), el("small", name.charAt(0).toUpperCase() + name.slice(1)));
       li.append(dot, words); return li;
     }));
   }
