@@ -106,48 +106,66 @@ except ImportError:
     plasma = None
 
 
-class PlasmaStrip:
-    """Pimoroni's plasma.WS2812 driver behind the neopixel interface.
+class Strip:
+    """The string, behind the neopixel interface.
+
+    The driver has room for control.MAX_COUNT lights, so the phone's "find the
+    end" tool can light any of them; everything else uses the first
+    `length`, the count set on the phone. Lights past the length are kept off.
 
     On the Plasma 2350 W the neopixel module's signal does not reach the
-    string (it stays white), but Pimoroni's PIO driver works. Colours are
-    held here and sent to the string in one go on write().
+    string (it stays white), so Pimoroni's PIO driver (plasma.WS2812) is used
+    there. Colours are held here and sent to the string in one go on write().
     """
 
-    def __init__(self, pin, count, order):
-        orders = {"RGB": plasma.COLOR_ORDER_RGB, "GRB": plasma.COLOR_ORDER_GRB}
-        self._leds = plasma.WS2812(count, dat=pin, color_order=orders.get(order, plasma.COLOR_ORDER_GRB))
-        self._buf = [OFF] * count
+    def __init__(self, pin, length, order):
+        capacity = max(control.MAX_COUNT, length)
+        if plasma:
+            orders = {"RGB": plasma.COLOR_ORDER_RGB, "GRB": plasma.COLOR_ORDER_GRB}
+            leds = plasma.WS2812(capacity, dat=pin, color_order=orders.get(order, plasma.COLOR_ORDER_GRB))
+            self._set, self._send = leds.set_rgb, leds.update
+        else:
+            if order == "RGB":
+                neopixel.NeoPixel.ORDER = (0, 1, 2, 3)
+            leds = neopixel.NeoPixel(machine.Pin(pin), capacity)
+            self._set = lambda i, r, g, b: leds.__setitem__(i, (r, g, b))
+            self._send = leds.write
+        self._buf = [OFF] * capacity
+        self._length = length
+        self._used = capacity   # lights that may be lit, so all are cleared first
 
     def __len__(self):
-        return len(self._buf)
+        return self._length
+
+    def set_length(self, length):
+        self._length = min(length, len(self._buf))
 
     def __setitem__(self, i, colour):
-        self._buf[i] = colour
+        if i < self._length:
+            self._buf[i] = colour
 
     def __getitem__(self, i):
         return self._buf[i]
 
     def fill(self, colour):
-        for i in range(len(self._buf)):
+        for i in range(self._length):
             self._buf[i] = colour
 
     def write(self):
-        for i, (r, g, b) in enumerate(self._buf):
-            self._leds.set_rgb(i, r, g, b)
-        self._leds.update()
+        buf, length = self._buf, self._length
+        for i in range(max(length, self._used)):
+            if i >= length:
+                buf[i] = OFF   # past the end: clear anything left from a longer length
+            r, g, b = buf[i]
+            self._set(i, r, g, b)
+        self._used = length
+        self._send()
 
 
 COLOUR_ORDER = getattr(config, "COLOUR_ORDER", "GRB")
 
 LED_COUNT = control.led_count()   # set on the phone, or config.LED_COUNT
-
-if plasma:
-    strip = PlasmaStrip(config.LED_PIN, LED_COUNT, COLOUR_ORDER)
-else:
-    if COLOUR_ORDER == "RGB":
-        neopixel.NeoPixel.ORDER = (0, 1, 2, 3)
-    strip = neopixel.NeoPixel(machine.Pin(config.LED_PIN), LED_COUNT)
+strip = Strip(config.LED_PIN, LED_COUNT, COLOUR_ORDER)
 
 
 class ColourStatus:
@@ -289,6 +307,8 @@ def run_pattern(mode, seconds):
     """Run one of the patterns in effects.py for `seconds`, or until a new
     mode arrives from the phone."""
     name, _, arg = mode.partition(":")
+    if name == "find":   # may light past the set count, up to the longest string allowed
+        strip.set_length(control.MAX_COUNT)
     pattern = effects.PATTERNS[name](len(strip), brightness(), arg)
     deadline = time.ticks_add(time.ticks_ms(), int(seconds * 1000))
     step = 0
@@ -297,6 +317,7 @@ def run_pattern(mode, seconds):
         strip.write()
         step += 1
         web.sleep(pattern.DELAY_S)
+    strip.set_length(LED_COUNT)
 
 
 _net = {"serving": False, "clock": None, "chores": None}

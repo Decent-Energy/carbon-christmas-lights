@@ -117,6 +117,23 @@ class Off:
         strip.fill((0, 0, 0))
 
 
+class Find:
+    """For finding the end of the string: light number N (from 1) bright
+    white, with every tenth light glowing faintly blue to help count."""
+    DELAY_S = 0.5
+
+    def __init__(self, count, level, arg):
+        self.target = int(arg) - 1
+        self.white = scaled((255, 255, 255), max(level, 0.3))
+        self.mark = scaled((0, 40, 255), max(level, 0.3) * 0.15)
+
+    def frame(self, strip, step):
+        strip.fill((0, 0, 0))
+        for i in range(9, len(strip), 10):
+            strip[i] = self.mark
+        strip[self.target] = self.white
+
+
 PATTERNS = {
     "rainbow": Rainbow,
     "twinkle": Twinkle,
@@ -124,4 +141,5 @@ PATTERNS = {
     "christmas": Christmas,
     "solid": Solid,
     "off": Off,
+    "find": Find,
 }

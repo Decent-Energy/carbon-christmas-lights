@@ -90,6 +90,13 @@
   .step { width: 48px; border-radius: 10px; background: var(--card-on); font: 600 1.4rem/1 var(--font-ui); }
   .count-row .connect { padding: 0 18px; }
   .settings :disabled { opacity: .45; cursor: default; }
+  .find-n { flex: 1; display: grid; place-items: center; border-radius: 10px; box-shadow: inset 0 0 0 1.5px var(--muted);
+    font: 600 1.6rem/1 var(--font-ui); }
+  .finder.on .find-n { box-shadow: inset 0 0 0 2.5px var(--accent); color: var(--accent); }
+  .actions { display: flex; gap: 8px; }
+  .actions button { flex: 1; padding: 12px; }
+  .ghost { border-radius: 10px; background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted);
+    font: 600 .95rem/1 var(--font-ui); letter-spacing: .06em; text-transform: uppercase; }
   .note { margin: 0; padding: 14px 16px; border-radius: 14px; background: var(--card); font-size: .9rem; }
   .note.warn { color: var(--warn); }
   .note[hidden] { display: none; }
@@ -150,6 +157,22 @@
     <small>Each light is one half-hour, newest at the end of the string, so 100 lights show the last 50 hours. Setting a new number restarts the lights; reconnect after about 30 seconds.</small>
   </section>
 
+  <section class="settings finder" id="finder" aria-label="Find the end of the string">
+    <b>Find the end of the string</b>
+    <small>Lights one light, and every tenth one faintly blue to help you count. Move it until the last light on the string is the one lit (one more and it disappears), then tap Use this.</small>
+    <div class="count-row">
+      <button class="step" type="button" data-step="-10" aria-label="Ten back" disabled>−10</button>
+      <button class="step" type="button" data-step="-1" aria-label="One back" disabled>−</button>
+      <output class="find-n" id="findN" aria-live="polite">–</output>
+      <button class="step" type="button" data-step="1" aria-label="One on" disabled>+</button>
+      <button class="step" type="button" data-step="10" aria-label="Ten on" disabled>+10</button>
+    </div>
+    <div class="actions">
+      <button class="ghost" type="button" id="findToggle" disabled>Start</button>
+      <button class="connect" type="button" id="findUse" disabled>Use this</button>
+    </div>
+  </section>
+
   <footer>The choice is kept on the lights, so it stays after a power cut. <a href="/">What the colours mean</a></footer>
 </main>
 
@@ -177,8 +200,15 @@
   var settingControls = [bright, countIn, document.getElementById("less"),
     document.getElementById("more"), document.getElementById("setCount")];
 
+  var finder = document.getElementById("finder");
+  var findN = document.getElementById("findN");
+  var findToggle = document.getElementById("findToggle");
+  var findUse = document.getElementById("findUse");
+  var stepButtons = Array.prototype.slice.call(finder.querySelectorAll("[data-step]"));
+  settingControls = settingControls.concat(stepButtons, [findToggle, findUse]);
+
   var device = null, characteristic = null, settingsChar = null, busy = false, wanted = null;
-  var boardCount = null;
+  var boardCount = null, finding = false, findAt = null, lastMode = "carbon";
 
   function setStatus(text, detail, on) {
     statusEl.textContent = text;
@@ -212,12 +242,15 @@
         : "Lower is gentler on the eyes and the power supply.";
     }
     if (s.brightness) { bright.value = s.brightness; brightOut.textContent = s.brightness + "%"; }
-    if (s.count) { boardCount = s.count; countIn.value = s.count; hoursOut.textContent = hoursText(s.count); }
+    if (s.count) {
+      boardCount = s.count; countIn.value = s.count; hoursOut.textContent = hoursText(s.count);
+      if (!finding) { findAt = s.count; findN.textContent = s.count; }
+    }
   }
 
   function sendSettings(text) {
     if (!settingsChar) return Promise.resolve();
-    return settingsChar.writeValue(new TextEncoder().encode(text)).catch(function (error) {
+    return enqueue(function () { return settingsChar.writeValue(new TextEncoder().encode(text)); }).catch(function (error) {
       setStatus("Couldn't send that", error.message, device && device.gatt.connected);
     });
   }
@@ -228,6 +261,16 @@
   }
 
   function showMode(mode) {
+    if (mode.indexOf("find:") === 0) {
+      finding = true;
+      findAt = parseInt(mode.slice(5), 10);
+      findN.textContent = findAt;
+    } else {
+      finding = false;
+      lastMode = mode;
+    }
+    finder.classList.toggle("on", finding);
+    findToggle.textContent = finding ? "Stop" : "Start";
     var name = mode.split(":")[0], colour = mode.split(":")[1] || "";
     modeButtons.forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.mode === name)); });
     chips.forEach(function (c) { c.setAttribute("aria-pressed", String(name === "solid" && c.dataset.colour === colour)); });
@@ -238,6 +281,14 @@
   function decode(view) { return new TextDecoder().decode(view).trim(); }
 
   // Send one mode at a time; if more taps arrive meanwhile, send only the last.
+  // Bluetooth takes one write at a time, so every write waits for the one before.
+  var queue = Promise.resolve();
+  function enqueue(write) {
+    var done = queue.then(write);
+    queue = done.catch(function () {});
+    return done;
+  }
+
   function send(mode) {
     wanted = mode;
     showMode(mode);
@@ -245,7 +296,8 @@
     busy = true;
     var next = wanted;
     wanted = null;
-    characteristic.writeValue(new TextEncoder().encode(next)).catch(function (error) {
+    var ch = characteristic;
+    enqueue(function () { return ch.writeValue(new TextEncoder().encode(next)); }).catch(function (error) {
       setStatus("Couldn't send that", error.message, device && device.gatt.connected);
     }).then(function () {
       busy = false;
@@ -319,6 +371,30 @@
   document.getElementById("setCount").addEventListener("click", function () {
     var n = chosenCount();
     countIn.value = n;
+    if (n === boardCount) return;
+    sendSettings("count=" + n).then(function () {
+      setStatus("Restarting with " + n + " lights…", "Tap Connect again in about 30 seconds.", false);
+    });
+  });
+  stepButtons.forEach(function (b) {
+    b.addEventListener("click", function () {
+      findAt = Math.min(MAX_COUNT, Math.max(1, (findAt || boardCount || 100) + Number(b.dataset.step)));
+      findN.textContent = findAt;
+      send("find:" + findAt);
+    });
+  });
+  findToggle.addEventListener("click", function () {
+    if (finding) { send(lastMode); return; }
+    findAt = findAt || boardCount || 100;
+    send("find:" + findAt);
+  });
+  findUse.addEventListener("click", function () {
+    var n = findAt || boardCount;
+    if (!n) return;
+    var back = lastMode;
+    send(back);                       // leave find mode; the lights restart in this mode
+    countIn.value = n;
+    hoursOut.textContent = hoursText(n);
     if (n === boardCount) return;
     sendSettings("count=" + n).then(function () {
       setStatus("Restarting with " + n + " lights…", "Tap Connect again in about 30 seconds.", false);

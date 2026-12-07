@@ -4,8 +4,9 @@ The board advertises a Bluetooth Low Energy service that control.html (hosted
 with the explainer page) connects to from Chrome on Android. It has two
 characteristics:
 
-- mode: a name such as "rainbow", or "solid:ff8800" for one colour. Kept in
-  mode.txt, so it survives a restart.
+- mode: a name such as "rainbow", "solid:ff8800" for one colour, or
+  "find:120" to light only light 120 while finding the end of the string.
+  Kept in mode.txt (except find), so it survives a restart.
 - settings: "count=150" (lights on the string, one half-hour each) or
   "brightness=40" (per cent of full output). Kept in settings.txt, overriding
   LED_COUNT and BRIGHTNESS in config.py. The board answers with all of them,
@@ -26,7 +27,7 @@ try:
 except ImportError:  # firmware without Bluetooth: the saved choices still apply
     bluetooth = None
 
-MODES = ("carbon", "rainbow", "twinkle", "fire", "christmas", "solid", "off")
+MODES = ("carbon", "rainbow", "twinkle", "fire", "christmas", "solid", "off", "find")
 MODE_FILE = "mode.txt"
 SETTINGS_FILE = "settings.txt"
 
@@ -61,15 +62,23 @@ def valid(text):
         except ValueError:
             return False
         return len(arg) == 6
+    if name == "find":   # find:N lights only light N, to find the end of the string
+        try:
+            return 1 <= int(arg) <= MAX_COUNT
+        except ValueError:
+            return False
     return not arg
 
 
 def take():
-    """Clear `changed` and save the mode. Returns the mode to show."""
+    """Clear `changed` and save the mode. Returns the mode to show. Finding
+    the end of the string is not saved, so a restart goes back to the last
+    real mode."""
     global changed
     if changed:
         changed = False
-        _write(MODE_FILE, mode)
+        if not mode.startswith("find"):
+            _write(MODE_FILE, mode)
     return mode
 
 
