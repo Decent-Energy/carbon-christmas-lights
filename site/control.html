@@ -90,6 +90,12 @@
   .step { width: 48px; border-radius: 10px; background: var(--card-on); font: 600 1.4rem/1 var(--font-ui); }
   .count-row .connect { padding: 0 18px; }
   .settings :disabled { opacity: .45; cursor: default; }
+  .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .seg button { padding: 12px 8px; line-height: 1.2; }
+  .seg button[aria-pressed="true"] { box-shadow: inset 0 0 0 2.5px var(--accent); color: var(--accent); }
+  .amps-row { align-items: center; }
+  .amps-row span { color: var(--muted); }
+  .amps-row[hidden] { display: none; }
   .find-n { flex: 1; display: grid; place-items: center; border-radius: 10px; box-shadow: inset 0 0 0 1.5px var(--muted);
     font: 600 1.6rem/1 var(--font-ui); }
   .finder.on .find-n { box-shadow: inset 0 0 0 2.5px var(--accent); color: var(--accent); }
@@ -146,6 +152,18 @@
     <label for="bright">Brightness <output id="brightOut">–</output></label>
     <input type="range" id="bright" min="1" max="85" step="1" value="50" disabled>
     <small id="brightNote">Lower is gentler on the eyes and the power supply.</small>
+
+    <label>Power for the lights</label>
+    <div class="seg" role="group" aria-label="Power for the lights">
+      <button class="ghost" type="button" data-supply="board" aria-pressed="true" disabled>Board's USB-C<br>3 A</button>
+      <button class="ghost" type="button" data-supply="external" aria-pressed="false" disabled>External supply<br>(power injection)</button>
+    </div>
+    <div class="count-row amps-row" id="ampsRow" hidden>
+      <input type="number" id="amps" min="1" max="100" step="1" value="20" inputmode="numeric" aria-label="Supply rating in amps" disabled>
+      <span>amps</span>
+      <button class="connect" type="button" id="setAmps" disabled>Set</button>
+    </div>
+    <small id="supplyNote">The brightness limit follows the supply: the board's USB-C allows up to 85% for 100 lights.</small>
 
     <label for="count">Number of lights <output id="hoursOut">–</output></label>
     <div class="count-row">
@@ -205,7 +223,12 @@
   var findToggle = document.getElementById("findToggle");
   var findUse = document.getElementById("findUse");
   var stepButtons = Array.prototype.slice.call(finder.querySelectorAll("[data-step]"));
-  settingControls = settingControls.concat(stepButtons, [findToggle, findUse]);
+  var supplyButtons = Array.prototype.slice.call(document.querySelectorAll("[data-supply]"));
+  var ampsRow = document.getElementById("ampsRow");
+  var ampsIn = document.getElementById("amps");
+  var supplyNote = document.getElementById("supplyNote");
+  settingControls = settingControls.concat(stepButtons, [findToggle, findUse], supplyButtons,
+    [ampsIn, document.getElementById("setAmps")]);
 
   var device = null, characteristic = null, settingsChar = null, busy = false, wanted = null;
   var boardCount = null, finding = false, findAt = null, lastMode = "carbon";
@@ -235,9 +258,18 @@
       var kv = part.split("=");
       if (kv.length === 2) s[kv[0].trim()] = parseInt(kv[1], 10);
     });
+    if ("amps" in s) {
+      var ext = s.amps > 0;
+      supplyButtons.forEach(function (b) { b.setAttribute("aria-pressed", String((b.dataset.supply === "external") === ext)); });
+      ampsRow.hidden = !ext;
+      if (ext) ampsIn.value = s.amps;
+      supplyNote.textContent = ext
+        ? "Lights on a " + s.amps + " A supply. Make sure it really is wired to the string with power injection."
+        : "The board's USB-C allows up to 85% for 100 lights, less for more.";
+    }
     if (s.max) {
       bright.max = s.max;
-      brightNote.textContent = s.max < 85
+      brightNote.textContent = s.max < (s.amps > 0 ? 100 : 85)
         ? "Up to " + s.max + "% with " + s.count + " lights, to stay within the power supply."
         : "Lower is gentler on the eyes and the power supply.";
     }
@@ -375,6 +407,19 @@
     sendSettings("count=" + n).then(function () {
       setStatus("Restarting with " + n + " lights…", "Tap Connect again in about 30 seconds.", false);
     });
+  });
+  supplyButtons.forEach(function (b) {
+    b.addEventListener("click", function () {
+      if (b.dataset.supply === "board") { sendSettings("amps=0"); return; }
+      supplyButtons.forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
+      ampsRow.hidden = false;       // pick the rating, then Set
+      ampsIn.focus();
+    });
+  });
+  document.getElementById("setAmps").addEventListener("click", function () {
+    var a = Math.round(Number(ampsIn.value));
+    if (!(a >= 1 && a <= 100)) { supplyNote.textContent = "Enter the supply's rating, 1 to 100 amps."; return; }
+    sendSettings("amps=" + a);
   });
   stepButtons.forEach(function (b) {
     b.addEventListener("click", function () {

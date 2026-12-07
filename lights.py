@@ -60,10 +60,11 @@ def usb_host_attached():
 def brightness():
     """The brightness set on the phone (or config.BRIGHTNESS), capped at
     config.USB_BRIGHTNESS while a computer's USB port, which supplies less
-    current than a charger, is powering the string."""
+    current than a charger, is powering the string. A string on an external
+    supply doesn't draw from the USB port, so isn't capped."""
     level = control.brightness()
     usb = getattr(config, "USB_BRIGHTNESS", None)
-    if usb is not None and usb_host_attached():
+    if usb is not None and not control.external_supply() and usb_host_attached():
         return min(level, usb)
     return level
 

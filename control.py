@@ -7,11 +7,12 @@ characteristics:
 - mode: a name such as "rainbow", "solid:ff8800" for one colour, or
   "find:120" to light only light 120 while finding the end of the string.
   Kept in mode.txt (except find), so it survives a restart.
-- settings: "count=150" (lights on the string, one half-hour each) or
-  "brightness=40" (per cent of full output). Kept in settings.txt, overriding
-  LED_COUNT and BRIGHTNESS in config.py. The board answers with all of them,
-  e.g. "count=150;brightness=40;max=56", where max is the highest brightness
-  the 3 A supply allows for that many lights.
+- settings: "count=150" (lights on the string, one half-hour each),
+  "brightness=40" (per cent of full output) or "amps=20" (the lights run from
+  an external supply of that many amps; 0 for the board's own USB-C). Kept in
+  settings.txt, overriding LED_COUNT and BRIGHTNESS in config.py. The board
+  answers with all of them, e.g. "count=150;brightness=40;amps=0;max=56",
+  where max is the highest brightness the supply allows for that many lights.
 
 Bluetooth is used because some networks (guest and IoT ones) stop phones
 reaching devices on the same WiFi. It reaches about 10 metres.
@@ -32,8 +33,12 @@ MODE_FILE = "mode.txt"
 SETTINGS_FILE = "settings.txt"
 
 MAX_COUNT = 300          # 150 hours; more would strain the board's memory
-MAX_BRIGHTNESS = 0.85    # 100 lights at this level is the most the 3 A USB-C input allows
-BUDGET = MAX_BRIGHTNESS * 100   # so fewer lights can go brighter, more must go dimmer
+MAX_AMPS = 100
+BOARD_AMPS = 3           # the Plasma's USB-C input
+MAX_BRIGHTNESS = 0.85    # the most on the board's own supply: 100 lights at this level fit in 3 A
+# Brightness x lights each amp allows, from that: fewer lights or a bigger
+# supply can go brighter, more lights must go dimmer.
+PER_AMP = MAX_BRIGHTNESS * 100 / BOARD_AMPS
 
 # Made up for this project; control.html uses the same ones.
 SERVICE_UUID = "c4b0a7e0-5d1f-4c2a-9a37-1f0e6c3b2a10"
@@ -47,7 +52,7 @@ _IRQ_GATTS_WRITE = 3
 mode = "carbon"
 changed = False     # set when the phone picks a new mode or brightness; cleared by take()
 restart = False     # set when the phone picks a new light count
-_saved = {}         # "count" and "brightness" chosen on the phone
+_saved = {}         # "count", "brightness" and "amps" chosen on the phone
 
 
 # --- the mode ---------------------------------------------------------------
@@ -88,9 +93,23 @@ def led_count():
     return _saved.get("count") or config.LED_COUNT
 
 
-def max_brightness(count=None):
-    """In whole per cent, so the page's slider and the board agree."""
-    return int(min(MAX_BRIGHTNESS, BUDGET / (count or led_count())) * 100) / 100
+def supply_amps():
+    """The external supply's amps, or 0 when the lights run from the board."""
+    return _saved.get("amps", 0)
+
+
+def external_supply():
+    return supply_amps() > 0
+
+
+def max_brightness(count=None, amps=None):
+    """The most the supply allows for this many lights, in whole per cent so
+    the page's slider and the board agree. On an external supply the lights
+    can go to full brightness if it is big enough."""
+    amps = supply_amps() if amps is None else amps
+    ceiling = 1.0 if amps else MAX_BRIGHTNESS
+    level = PER_AMP * (amps or BOARD_AMPS) / (count or led_count())
+    return int(min(ceiling, level) * 100) / 100
 
 
 def brightness():
@@ -102,8 +121,8 @@ def brightness():
 
 
 def settings_text():
-    return "count=%d;brightness=%d;max=%d" % (
-        led_count(), round(brightness() * 100), int(max_brightness() * 100))
+    return "count=%d;brightness=%d;amps=%d;max=%d" % (
+        led_count(), round(brightness() * 100), supply_amps(), int(max_brightness() * 100))
 
 
 def _parse(text):
@@ -119,6 +138,8 @@ def _parse(text):
             found["count"] = number
         elif key == "brightness" and 1 <= number <= 100:
             found["brightness"] = number / 100
+        elif key == "amps" and 0 <= number <= MAX_AMPS:
+            found["amps"] = number
     return found
 
 
@@ -126,6 +147,11 @@ def apply_settings(text):
     """Take new settings from the phone. Returns True if anything changed."""
     global changed, restart
     new = _parse(text)
+    if "amps" in new and new["amps"] != supply_amps():
+        _saved["amps"] = new["amps"]
+        changed = True   # the brightness limit moves with the supply
+    else:
+        new.pop("amps", None)
     if "brightness" in new and new["brightness"] != brightness():
         _saved["brightness"] = min(new["brightness"], max_brightness(new.get("count")))
         changed = True   # show the current mode again at the new brightness
@@ -135,7 +161,8 @@ def apply_settings(text):
     else:
         new.pop("count", None)
     if new:
-        _write(SETTINGS_FILE, "count=%d;brightness=%d" % (led_count(), round(brightness() * 100)))
+        _write(SETTINGS_FILE, "count=%d;brightness=%d;amps=%d" % (
+            led_count(), round(brightness() * 100), supply_amps()))
         print("Settings from phone:", settings_text())
     return bool(new)
 
