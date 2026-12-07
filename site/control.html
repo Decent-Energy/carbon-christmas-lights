@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lights Remote</title>
+<meta name="description" content="Pick what the carbon Christmas lights show, over Bluetooth from Chrome on Android.">
+<meta name="theme-color" content="#053449">
+<meta name="robots" content="noindex">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@800&family=Dosis:wght@600&family=Poppins:wght@400;500&display=swap">
+<style>
+  :root {
+    --de-blue: #0A668C; --de-blue-900: #053449; --de-blue-300: #8BB3CC;
+    --de-green-500: #A4C853; --de-cream: #F5F1E9;
+    --font-display: 'Bricolage Grotesque', 'Helvetica Neue', sans-serif;
+    --font-body: 'Poppins', system-ui, sans-serif;
+    --font-ui: 'Dosis', 'Poppins', system-ui, sans-serif;
+    --bg: var(--de-blue-900); --card: #0b4560; --card-on: #0f5a7c; --text: var(--de-cream);
+    --muted: var(--de-blue-300); --accent: var(--de-green-500); --warn: #ffb36b;
+  }
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme="dark"]) {
+      --bg: var(--de-cream); --card: #ffffff; --card-on: #e4eef3; --text: var(--de-blue-900);
+      --muted: #44667a; --accent: #4f7a12; --warn: #a64b00;
+    }
+  }
+  :root[data-theme="light"] {
+    --bg: var(--de-cream); --card: #ffffff; --card-on: #e4eef3; --text: var(--de-blue-900);
+    --muted: #44667a; --accent: #4f7a12; --warn: #a64b00;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--text);
+    font: 400 16px/1.5 var(--font-body); -webkit-tap-highlight-color: transparent; }
+  main { max-width: 520px; margin: 0 auto; padding: 24px 16px 40px; display: grid; gap: 20px; }
+  .eyebrow { margin: 0; font: 600 .8rem/1 var(--font-ui); letter-spacing: .18em; text-transform: uppercase; color: var(--accent); }
+  h1 { margin: 6px 0 0; font: 800 2rem/1.05 var(--font-display); text-transform: uppercase; letter-spacing: .02em; }
+
+  .link { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 14px; background: var(--card); }
+  .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--muted); flex: none; }
+  .link.on .dot { background: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 25%, transparent); }
+  .link p { margin: 0; flex: 1; font-size: .95rem; }
+  .link small { display: block; color: var(--muted); font-size: .8rem; }
+  button { font: inherit; color: inherit; border: 0; cursor: pointer; }
+  .connect { padding: 10px 16px; border-radius: 10px; background: var(--accent); color: var(--de-blue-900);
+    font: 600 .95rem/1 var(--font-ui); letter-spacing: .06em; text-transform: uppercase; }
+  .link.on .connect { background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1.5px var(--muted); }
+
+  .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .mode { position: relative; display: grid; gap: 10px; padding: 14px; min-height: 104px; border-radius: 16px;
+    background: var(--card); text-align: left; transition: transform .1s, background .15s; }
+  .mode:active { transform: scale(.97); }
+  .mode .swatch { height: 26px; border-radius: 7px; }
+  .mode b { font: 600 1.05rem/1.1 var(--font-ui); letter-spacing: .04em; text-transform: uppercase; }
+  .mode span { font-size: .78rem; color: var(--muted); line-height: 1.3; }
+  .mode[aria-pressed="true"] { background: var(--card-on); box-shadow: inset 0 0 0 2.5px var(--accent); }
+  .mode:disabled { opacity: .45; cursor: default; transform: none; }
+
+  .sw-carbon { background: linear-gradient(90deg, #2a9a45, #93dd3c, #ffd21f, #ff9124, #f4433a); }
+  .sw-rainbow { background: linear-gradient(90deg, red, orange, yellow, lime, cyan, blue, violet); }
+  .sw-twinkle { background: radial-gradient(circle at 20% 50%, #fff3d6 0 3px, transparent 4px),
+    radial-gradient(circle at 55% 40%, #fff3d6 0 2px, transparent 3px),
+    radial-gradient(circle at 80% 60%, #fff3d6 0 3px, transparent 4px), #6b4a20; }
+  .sw-fire { background: linear-gradient(90deg, #7a1300, #e0410b, #ff9b1f, #e0410b, #7a1300); }
+  .sw-christmas { background: repeating-linear-gradient(90deg, #d8261c 0 18px, #1f9a3a 18px 36px); }
+  .sw-off { background: #0a0f12; box-shadow: inset 0 0 0 1px var(--muted); }
+
+  .solid { display: grid; gap: 12px; padding: 14px; border-radius: 16px; background: var(--card); }
+  .solid[data-active="true"] { background: var(--card-on); box-shadow: inset 0 0 0 2.5px var(--accent); }
+  .solid b { font: 600 1.05rem/1.1 var(--font-ui); letter-spacing: .04em; text-transform: uppercase; }
+  .chips { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .chip { width: 44px; height: 44px; border-radius: 50%; box-shadow: inset 0 0 0 2px rgba(0,0,0,.15); }
+  .chip[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--bg), 0 0 0 5.5px var(--accent); }
+  .chip:disabled { opacity: .45; cursor: default; }
+  .picker { position: relative; width: 44px; height: 44px; border-radius: 50%; overflow: hidden;
+    background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red); }
+  .picker input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; }
+
+  .note { margin: 0; padding: 14px 16px; border-radius: 14px; background: var(--card); font-size: .9rem; }
+  .note.warn { color: var(--warn); }
+  .note[hidden] { display: none; }
+  footer { color: var(--muted); font-size: .8rem; }
+  footer a { color: inherit; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="eyebrow">Carbon Christmas Lights</p>
+    <h1>Remote</h1>
+  </header>
+
+  <p class="note warn" id="unsupported" hidden>This browser can't use Bluetooth. Open this page in Chrome on an Android phone (or on a computer with Bluetooth).</p>
+
+  <section class="link" id="link" aria-live="polite">
+    <span class="dot"></span>
+    <p><span id="status">Not connected</span><small id="detail">Stand within about 10 metres of the lights.</small></p>
+    <button class="connect" id="connect" type="button">Connect</button>
+  </section>
+
+  <section class="modes" aria-label="What the lights show">
+    <button class="mode" type="button" data-mode="carbon" disabled><div class="swatch sw-carbon"></div><b>Carbon</b><span>The last 50 hours of the grid</span></button>
+    <button class="mode" type="button" data-mode="rainbow" disabled><div class="swatch sw-rainbow"></div><b>Rainbow</b><span>Every colour, drifting</span></button>
+    <button class="mode" type="button" data-mode="twinkle" disabled><div class="swatch sw-twinkle"></div><b>Twinkle</b><span>Warm white sparkle</span></button>
+    <button class="mode" type="button" data-mode="fire" disabled><div class="swatch sw-fire"></div><b>Fire</b><span>Flickering embers</span></button>
+    <button class="mode" type="button" data-mode="christmas" disabled><div class="swatch sw-christmas"></div><b>Christmas</b><span>Red and green, walking</span></button>
+    <button class="mode" type="button" data-mode="off" disabled><div class="swatch sw-off"></div><b>Off</b><span>All lights dark</span></button>
+  </section>
+
+  <section class="solid" id="solid" aria-label="One colour">
+    <b>One colour</b>
+    <div class="chips">
+      <button class="chip" type="button" data-colour="ff8c28" style="background:#ff8c28" aria-label="Warm white" disabled></button>
+      <button class="chip" type="button" data-colour="ff0000" style="background:#ff0000" aria-label="Red" disabled></button>
+      <button class="chip" type="button" data-colour="00c800" style="background:#00c800" aria-label="Green" disabled></button>
+      <button class="chip" type="button" data-colour="0050ff" style="background:#0050ff" aria-label="Blue" disabled></button>
+      <button class="chip" type="button" data-colour="ffb400" style="background:#ffb400" aria-label="Gold" disabled></button>
+      <button class="chip" type="button" data-colour="b400ff" style="background:#b400ff" aria-label="Purple" disabled></button>
+      <label class="picker" title="Any colour"><input type="color" id="custom" value="#ff8c28" aria-label="Pick any colour" disabled></label>
+    </div>
+  </section>
+
+  <footer>The choice is kept on the lights, so it stays after a power cut. <a href="/">What the colours mean</a></footer>
+</main>
+
+<script>
+(function () {
+  var SERVICE = "c4b0a7e0-5d1f-4c2a-9a37-1f0e6c3b2a10";   // same as control.py
+  var MODE = "c4b0a7e1-5d1f-4c2a-9a37-1f0e6c3b2a10";
+
+  var link = document.getElementById("link");
+  var statusEl = document.getElementById("status");
+  var detailEl = document.getElementById("detail");
+  var connectBtn = document.getElementById("connect");
+  var solidEl = document.getElementById("solid");
+  var custom = document.getElementById("custom");
+  var modeButtons = Array.prototype.slice.call(document.querySelectorAll(".mode"));
+  var chips = Array.prototype.slice.call(document.querySelectorAll(".chip"));
+
+  var device = null, characteristic = null, busy = false, wanted = null;
+
+  function setStatus(text, detail, on) {
+    statusEl.textContent = text;
+    detailEl.textContent = detail || "";
+    link.classList.toggle("on", !!on);
+    connectBtn.textContent = on ? "Disconnect" : "Connect";
+  }
+
+  function enable(on) {
+    modeButtons.concat(chips).forEach(function (b) { b.disabled = !on; });
+    custom.disabled = !on;
+  }
+
+  function showMode(mode) {
+    var name = mode.split(":")[0], colour = mode.split(":")[1] || "";
+    modeButtons.forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.mode === name)); });
+    chips.forEach(function (c) { c.setAttribute("aria-pressed", String(name === "solid" && c.dataset.colour === colour)); });
+    solidEl.dataset.active = String(name === "solid");
+    if (name === "solid" && colour) custom.value = "#" + colour;
+  }
+
+  function decode(view) { return new TextDecoder().decode(view).trim(); }
+
+  // Send one mode at a time; if more taps arrive meanwhile, send only the last.
+  function send(mode) {
+    wanted = mode;
+    showMode(mode);
+    if (busy || !characteristic) return;
+    busy = true;
+    var next = wanted;
+    wanted = null;
+    characteristic.writeValue(new TextEncoder().encode(next)).catch(function (error) {
+      setStatus("Couldn't send that", error.message, device && device.gatt.connected);
+    }).then(function () {
+      busy = false;
+      if (wanted) send(wanted);
+    });
+  }
+
+  function onDisconnected() {
+    characteristic = null;
+    enable(false);
+    setStatus("Disconnected", "Tap Connect to pick the lights again.", false);
+  }
+
+  function attach(dev) {
+    device = dev;
+    device.addEventListener("gattserverdisconnected", onDisconnected);
+    setStatus("Connecting to " + (device.name || "the lights") + "…", "", false);
+    return device.gatt.connect().then(function (server) {
+      return server.getPrimaryService(SERVICE);
+    }).then(function (service) {
+      return service.getCharacteristic(MODE);
+    }).then(function (ch) {
+      characteristic = ch;
+      ch.addEventListener("characteristicvaluechanged", function (e) { showMode(decode(e.target.value)); });
+      return ch.startNotifications().then(function () { return ch.readValue(); });
+    }).then(function (value) {
+      showMode(decode(value));
+      enable(true);
+      setStatus("Connected to " + (device.name || "the lights"), "Tap a pattern; it changes in a moment.", true);
+    });
+  }
+
+  function fail(error) {
+    if (error && error.name === "NotFoundError") {   // the chooser was closed
+      setStatus("Not connected", "Stand within about 10 metres of the lights.", false);
+      return;
+    }
+    setStatus("Couldn't connect", (error && error.message) || String(error), false);
+  }
+
+  connectBtn.addEventListener("click", function () {
+    if (device && device.gatt.connected) { device.gatt.disconnect(); return; }
+    navigator.bluetooth.requestDevice({ filters: [{ services: [SERVICE] }] })
+      .then(attach).catch(fail);
+  });
+
+  modeButtons.forEach(function (b) {
+    b.addEventListener("click", function () { send(b.dataset.mode); });
+  });
+  chips.forEach(function (c) {
+    c.addEventListener("click", function () { send("solid:" + c.dataset.colour); });
+  });
+  custom.addEventListener("input", function () { send("solid:" + custom.value.slice(1).toLowerCase()); });
+
+  if (!navigator.bluetooth) {
+    document.getElementById("unsupported").hidden = false;
+    connectBtn.disabled = true;
+    setStatus("Bluetooth not available", "", false);
+    return;
+  }
+
+  // Reconnect to lights picked before, without the chooser, where Chrome allows it.
+  if (navigator.bluetooth.getDevices) {
+    navigator.bluetooth.getDevices().then(function (devices) {
+      if (devices.length === 1 && !device) {
+        setStatus("Looking for " + (devices[0].name || "the lights") + "…", "", false);
+        return attach(devices[0]);
+      }
+    }).catch(function () {
+      setStatus("Not connected", "Stand within about 10 metres of the lights.", false);
+    });
+  }
+})();
+</script>
+</body>
+</html>

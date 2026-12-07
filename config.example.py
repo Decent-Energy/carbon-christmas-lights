@@ -30,6 +30,12 @@ HOSTNAME = "carbon-plasma"   # the board answers to carbon-plasma.local on most 
 # http://carbon-plasma.local/ (or its IP address). Set to False to switch off.
 WEB_PAGE = True
 
+# Bluetooth remote: pick a pattern (carbon, rainbow, twinkle, fire, christmas,
+# one colour, off) from control.html in Chrome on Android, within about 10 m.
+# Works on networks that stop phones reaching the board over WiFi.
+# BLUETOOTH = True
+# BLUETOOTH_NAME = "carbon-plasma"   # shown in the phone's chooser; defaults to HOSTNAME
+
 # WebREPL: push files to the Pico over the local network. 4 to 9 characters;
 # leave empty to keep it switched off.
 WEBREPL_PASSWORD = ""

@@ -21,6 +21,8 @@ except ImportError:  # older MicroPython builds
 
 import remote  # WiFi, WebREPL and updates from GitHub; also checks config.py exists
 import config
+import control  # the mode picked from a phone over Bluetooth
+import effects  # the patterns other than the carbon display
 import web     # serves index.html, the page that explains the lights
 
 PERIOD_S = 30 * 60          # the API reports in half-hour periods
@@ -254,60 +256,113 @@ def fetch_colours():
 def hold(seconds):
     """Keep the current colours on the string for `seconds`, resending them
     every REWRITE_S. The LEDs go dark if their 5 V supply dips, as it can on a
-    computer's USB port, and only light again when they get fresh data."""
+    computer's USB port, and only light again when they get fresh data.
+    Returns early if a new mode arrives from the phone."""
     deadline = time.ticks_add(time.ticks_ms(), int(seconds * 1000))
-    while True:
+    next_write = time.ticks_add(time.ticks_ms(), REWRITE_S * 1000)
+    while not control.changed:
         remaining = time.ticks_diff(deadline, time.ticks_ms())
         if remaining <= 0:
             return
-        web.sleep(min(remaining, REWRITE_S * 1000) / 1000)
-        strip.write()
+        web.sleep(min(remaining, 250) / 1000)
+        if time.ticks_diff(time.ticks_ms(), next_write) >= 0:
+            strip.write()
+            next_write = time.ticks_add(time.ticks_ms(), REWRITE_S * 1000)
 
 
 def animate(colours, loops, delay_s):
     for _ in range(loops):
         for offset in range(len(strip)):
+            if control.changed:
+                return
             show(colours, offset)
             web.sleep(delay_s)
     show(colours)  # settle with the oldest period on the first LED
 
 
-def main():
-    show([])  # clear whatever the string powered up showing
-    last_ntp = None
-    first_show = True
-    serving = False
-    while True:
+def run_pattern(mode, seconds):
+    """Run one of the patterns in effects.py for `seconds`, or until a new
+    mode arrives from the phone."""
+    name, _, arg = mode.partition(":")
+    pattern = effects.PATTERNS[name](len(strip), brightness(), arg)
+    deadline = time.ticks_add(time.ticks_ms(), int(seconds * 1000))
+    step = 0
+    while not control.changed and time.ticks_diff(deadline, time.ticks_ms()) > 0:
+        pattern.frame(strip, step)
+        strip.write()
+        step += 1
+        web.sleep(pattern.DELAY_S)
+
+
+_net = {"serving": False, "clock": None, "chores": None}
+
+
+def network_chores():
+    """Join WiFi, start the web page, set the clock and install any new code
+    from GitHub. Raises if something fails."""
+    _net["chores"] = time.ticks_ms()
+    remote.connect_wifi()
+    if not _net["serving"] and getattr(config, "WEB_PAGE", True):
+        _net["serving"] = web.start(getattr(config, "WEB_PORT", 80))
+        if _net["serving"]:
+            print("Web page at http://%s/" % remote.wlan.ifconfig()[0])
+    if _net["clock"] is None or time.time() - _net["clock"] > NTP_RESYNC_S:
+        set_clock()
+        _net["clock"] = time.time()
+    remote.check_for_update()  # restarts the Pico if it installs new code
+
+
+def show_carbon(startup):
+    """Fetch the latest periods, show them and hold them until just after the
+    next half-hour starts. Returns True once it has shown fresh data."""
+    try:
+        network_chores()
+        colours, latest = fetch_colours()
+    except Exception as error:  # keep the current display and try again
+        print("Update failed:", error)
+        status_failed()
+        hold(RETRY_DELAY_S)
+        return False
+
+    remote.confirm()  # a full refresh worked, so keep any newly installed code
+    status_ok(latest)
+    if startup:
+        animate(colours, STARTUP_SCROLL_LOOPS, STARTUP_SCROLL_DELAY_S)
+    else:
+        animate(colours, REFRESH_SCROLL_LOOPS, REFRESH_SCROLL_DELAY_S)
+
+    # Hold the display until shortly after the next half-hour begins.
+    now = time.time()
+    wait = PERIOD_S - now % PERIOD_S + SETTLE_S
+    print("Next update in", wait, "seconds")
+    hold(wait)
+    return True
+
+
+def show_pattern(mode):
+    """Run a pattern, keeping up the network chores every half-hour."""
+    last = _net["chores"]
+    if last is None or time.ticks_diff(time.ticks_ms(), last) > PERIOD_S * 1000:
         try:
-            remote.connect_wifi()
-            if not serving and getattr(config, "WEB_PAGE", True):
-                serving = web.start(getattr(config, "WEB_PORT", 80))
-                if serving:
-                    print("Web page at http://%s/" % remote.wlan.ifconfig()[0])
-            if last_ntp is None or time.time() - last_ntp > NTP_RESYNC_S:
-                set_clock()
-                last_ntp = time.time()
-            remote.check_for_update()  # restarts the Pico if it installs new code
-            colours, latest = fetch_colours()
-        except Exception as error:  # keep the current display and try again
-            print("Update failed:", error)
-            status_failed()
-            hold(RETRY_DELAY_S)
-            continue
+            network_chores()
+            remote.confirm()  # the new code runs and reached GitHub: keep it
+        except Exception as error:  # the pattern doesn't need the network
+            print("Network chores failed:", error)
+    print("Showing", mode)
+    run_pattern(mode, PERIOD_S)
 
-        remote.confirm()  # a full refresh worked, so keep any newly installed code
-        status_ok(latest)
-        if first_show:
-            animate(colours, STARTUP_SCROLL_LOOPS, STARTUP_SCROLL_DELAY_S)
-            first_show = False
+
+def main():
+    control.start()
+    show([])  # clear whatever the string powered up showing
+    first_show = True
+    while True:
+        mode = control.take()
+        if mode == "carbon":
+            if show_carbon(first_show):
+                first_show = False
         else:
-            animate(colours, REFRESH_SCROLL_LOOPS, REFRESH_SCROLL_DELAY_S)
-
-        # Hold the display until shortly after the next half-hour begins.
-        now = time.time()
-        wait = PERIOD_S - now % PERIOD_S + SETTLE_S
-        print("Next update in", wait, "seconds")
-        hold(wait)
+            show_pattern(mode)
 
 
 if __name__ == "__main__":
