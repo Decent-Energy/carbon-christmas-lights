@@ -1,37 +1,55 @@
 """Choosing what the lights show, from a phone over Bluetooth.
 
-The board advertises a Bluetooth Low Energy service with one characteristic,
-the mode. control.html (hosted with the explainer page) connects to it from
-Chrome on Android and writes a mode name such as "rainbow", or "solid:ff8800"
-for one colour. The mode is kept in mode.txt, so it survives a restart.
+The board advertises a Bluetooth Low Energy service that control.html (hosted
+with the explainer page) connects to from Chrome on Android. It has two
+characteristics:
+
+- mode: a name such as "rainbow", or "solid:ff8800" for one colour. Kept in
+  mode.txt, so it survives a restart.
+- settings: "count=150" (lights on the string, one half-hour each) or
+  "brightness=40" (per cent of full output). Kept in settings.txt, overriding
+  LED_COUNT and BRIGHTNESS in config.py. The board answers with all of them,
+  e.g. "count=150;brightness=40;max=56", where max is the highest brightness
+  the 3 A supply allows for that many lights.
 
 Bluetooth is used because some networks (guest and IoT ones) stop phones
 reaching devices on the same WiFi. It reaches about 10 metres.
 
-lights.py calls start() once, checks `changed` between animation steps, and
-calls take() to pick up a new mode.
+lights.py reads led_count() and brightness(), calls start() once, checks
+`changed` between animation steps, calls take() to pick up a new mode, and
+restarts the board when `restart` is set (a new light count).
 """
 import config
 
 try:
     import bluetooth
-except ImportError:  # firmware without Bluetooth: the saved mode still applies
+except ImportError:  # firmware without Bluetooth: the saved choices still apply
     bluetooth = None
 
 MODES = ("carbon", "rainbow", "twinkle", "fire", "christmas", "solid", "off")
 MODE_FILE = "mode.txt"
+SETTINGS_FILE = "settings.txt"
+
+MAX_COUNT = 300          # 150 hours; more would strain the board's memory
+MAX_BRIGHTNESS = 0.85    # 100 lights at this level is the most the 3 A USB-C input allows
+BUDGET = MAX_BRIGHTNESS * 100   # so fewer lights can go brighter, more must go dimmer
 
 # Made up for this project; control.html uses the same ones.
 SERVICE_UUID = "c4b0a7e0-5d1f-4c2a-9a37-1f0e6c3b2a10"
 MODE_UUID = "c4b0a7e1-5d1f-4c2a-9a37-1f0e6c3b2a10"
+SETTINGS_UUID = "c4b0a7e2-5d1f-4c2a-9a37-1f0e6c3b2a10"
 
 _IRQ_CENTRAL_CONNECT = 1
 _IRQ_CENTRAL_DISCONNECT = 2
 _IRQ_GATTS_WRITE = 3
 
 mode = "carbon"
-changed = False     # set when the phone picks a new mode; cleared by take()
+changed = False     # set when the phone picks a new mode or brightness; cleared by take()
+restart = False     # set when the phone picks a new light count
+_saved = {}         # "count" and "brightness" chosen on the phone
 
+
+# --- the mode ---------------------------------------------------------------
 
 def valid(text):
     name, _, arg = text.partition(":")
@@ -46,29 +64,105 @@ def valid(text):
     return not arg
 
 
-def _load():
-    global mode
-    try:
-        with open(MODE_FILE) as f:
-            text = f.read().strip()
-    except OSError:
-        return
-    if valid(text):
-        mode = text
-
-
 def take():
     """Clear `changed` and save the mode. Returns the mode to show."""
     global changed
     if changed:
         changed = False
-        try:
-            with open(MODE_FILE, "w") as f:
-                f.write(mode)
-        except OSError as error:
-            print("Could not save the mode:", error)
+        _write(MODE_FILE, mode)
     return mode
 
+
+# --- the settings -----------------------------------------------------------
+
+def led_count():
+    return _saved.get("count") or config.LED_COUNT
+
+
+def max_brightness(count=None):
+    """In whole per cent, so the page's slider and the board agree."""
+    return int(min(MAX_BRIGHTNESS, BUDGET / (count or led_count())) * 100) / 100
+
+
+def brightness():
+    """The chosen brightness, 0 to 1, within what the supply allows."""
+    level = _saved.get("brightness")
+    if level is None:
+        level = config.BRIGHTNESS
+    return min(level, max_brightness())
+
+
+def settings_text():
+    return "count=%d;brightness=%d;max=%d" % (
+        led_count(), round(brightness() * 100), int(max_brightness() * 100))
+
+
+def _parse(text):
+    """Settings from "count=150;brightness=40", ignoring anything invalid."""
+    found = {}
+    for part in text.replace("\n", ";").split(";"):
+        key, _, value = part.strip().partition("=")
+        try:
+            number = int(value)
+        except ValueError:
+            continue
+        if key == "count" and 1 <= number <= MAX_COUNT:
+            found["count"] = number
+        elif key == "brightness" and 1 <= number <= 100:
+            found["brightness"] = number / 100
+    return found
+
+
+def apply_settings(text):
+    """Take new settings from the phone. Returns True if anything changed."""
+    global changed, restart
+    new = _parse(text)
+    if "brightness" in new and new["brightness"] != brightness():
+        _saved["brightness"] = min(new["brightness"], max_brightness(new.get("count")))
+        changed = True   # show the current mode again at the new brightness
+    if "count" in new and new["count"] != led_count():
+        _saved["count"] = new["count"]
+        restart = changed = True   # the string is set up once, at start-up
+    else:
+        new.pop("count", None)
+    if new:
+        _write(SETTINGS_FILE, "count=%d;brightness=%d" % (led_count(), round(brightness() * 100)))
+        print("Settings from phone:", settings_text())
+    return bool(new)
+
+
+# --- files ------------------------------------------------------------------
+
+def _read(path):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return None
+
+
+def _write(path, text):
+    try:
+        with open(path, "w") as f:
+            f.write(text)
+    except OSError as error:
+        print("Could not save", path, error)
+
+
+def _load():
+    global mode
+    text = _read(MODE_FILE)
+    if text and valid(text):
+        mode = text
+    text = _read(SETTINGS_FILE)
+    if text:
+        _saved.update(_parse(text))
+
+
+_load()  # now, so lights.py sets up the string with the saved light count
+
+
+# --- Bluetooth --------------------------------------------------------------
 
 def _field(kind, value):
     return bytes((len(value) + 1, kind)) + value
@@ -80,12 +174,14 @@ class _Peripheral:
         self._ble.active(True)
         self._ble.config(gap_name=name)
         self._ble.irq(self._irq)
-        characteristic = (bluetooth.UUID(MODE_UUID),
-                          bluetooth.FLAG_READ | bluetooth.FLAG_WRITE | bluetooth.FLAG_NOTIFY)
-        ((self._handle,),) = self._ble.gatts_register_services(
-            ((bluetooth.UUID(SERVICE_UUID), (characteristic,)),))
-        self._ble.gatts_set_buffer(self._handle, 32)
-        self._ble.gatts_write(self._handle, mode.encode())
+        flags = bluetooth.FLAG_READ | bluetooth.FLAG_WRITE | bluetooth.FLAG_NOTIFY
+        ((self._mode, self._settings),) = self._ble.gatts_register_services(
+            ((bluetooth.UUID(SERVICE_UUID),
+              ((bluetooth.UUID(MODE_UUID), flags), (bluetooth.UUID(SETTINGS_UUID), flags))),))
+        self._ble.gatts_set_buffer(self._mode, 32)
+        self._ble.gatts_set_buffer(self._settings, 64)
+        self._ble.gatts_write(self._mode, mode.encode())
+        self._ble.gatts_write(self._settings, settings_text().encode())
         self._connections = set()
         # The service UUID goes in the advert, so the page can find the board;
         # the name won't fit alongside it, so it goes in the scan response.
@@ -96,6 +192,15 @@ class _Peripheral:
     def _advertise(self):
         self._ble.gap_advertise(250000, adv_data=self._adv, resp_data=self._resp, connectable=True)
 
+    def _publish(self, handle, text):
+        """Set a value and tell connected phones, so their page stays right."""
+        self._ble.gatts_write(handle, text.encode())
+        for conn in self._connections:
+            try:
+                self._ble.gatts_notify(conn, handle)
+            except OSError:
+                pass
+
     def _irq(self, event, data):
         global mode, changed
         if event == _IRQ_CENTRAL_CONNECT:
@@ -103,33 +208,25 @@ class _Peripheral:
         elif event == _IRQ_CENTRAL_DISCONNECT:
             self._connections.discard(data[0])
             self._advertise()
-        elif event == _IRQ_GATTS_WRITE and data[1] == self._handle:
-            text = bytes(self._ble.gatts_read(self._handle)).decode().strip().lower()
+        elif event == _IRQ_GATTS_WRITE and data[1] == self._mode:
+            text = bytes(self._ble.gatts_read(self._mode)).decode().strip().lower()
             if valid(text) and text != mode:
                 mode = text
                 changed = True
                 print("Mode from phone:", mode)
-            # echo back what the lights are really doing, so the page stays right
-            self._ble.gatts_write(self._handle, mode.encode())
-            for conn in self._connections:
-                try:
-                    self._ble.gatts_notify(conn, self._handle)
-                except OSError:
-                    pass
+            self._publish(self._mode, mode)
+        elif event == _IRQ_GATTS_WRITE and data[1] == self._settings:
+            apply_settings(bytes(self._ble.gatts_read(self._settings)).decode())
+            self._publish(self._settings, settings_text())
 
 
 _peripheral = None
-_started = False
 
 
 def start():
-    """Load the saved mode and start Bluetooth. Safe to call more than once."""
-    global _peripheral, _started
-    if _started:
-        return
-    _started = True
-    _load()
-    if not bluetooth or not getattr(config, "BLUETOOTH", True):
+    """Start Bluetooth. Safe to call more than once."""
+    global _peripheral
+    if _peripheral or not bluetooth or not getattr(config, "BLUETOOTH", True):
         return
     name = getattr(config, "BLUETOOTH_NAME", getattr(config, "HOSTNAME", "carbon-lights"))
     try:

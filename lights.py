@@ -1,8 +1,9 @@
 """Carbon intensity Christmas lights for the Raspberry Pi Pico 2 W (MicroPython).
 
-Shows the last 100 half-hour periods of GB grid carbon intensity on a
-100-LED WS2812B string: one LED per period, oldest first, coloured by the
-Carbon Intensity API's index.
+Shows recent half-hour periods of GB grid carbon intensity on a WS2812B
+string: one LED per period, oldest first, coloured by the Carbon Intensity
+API's index. 100 LEDs (the last 50 hours) unless the phone or config.py says
+otherwise.
 
 main.py starts this at power-up, through remote.py. To run it by hand:
 `mpremote run lights.py`.
@@ -21,7 +22,7 @@ except ImportError:  # older MicroPython builds
 
 import remote  # WiFi, WebREPL and updates from GitHub; also checks config.py exists
 import config
-import control  # the mode picked from a phone over Bluetooth
+import control  # the mode, light count and brightness picked from a phone over Bluetooth
 import effects  # the patterns other than the carbon display
 import web     # serves index.html, the page that explains the lights
 
@@ -57,12 +58,14 @@ def usb_host_attached():
 
 
 def brightness():
-    """config.BRIGHTNESS, or config.USB_BRIGHTNESS while a computer's USB port,
-    which supplies less current than a charger, is powering the string."""
+    """The brightness set on the phone (or config.BRIGHTNESS), capped at
+    config.USB_BRIGHTNESS while a computer's USB port, which supplies less
+    current than a charger, is powering the string."""
+    level = control.brightness()
     usb = getattr(config, "USB_BRIGHTNESS", None)
     if usb is not None and usb_host_attached():
-        return usb
-    return config.BRIGHTNESS
+        return min(level, usb)
+    return level
 
 
 def scale(colour, brightness):
@@ -137,12 +140,14 @@ class PlasmaStrip:
 
 COLOUR_ORDER = getattr(config, "COLOUR_ORDER", "GRB")
 
+LED_COUNT = control.led_count()   # set on the phone, or config.LED_COUNT
+
 if plasma:
-    strip = PlasmaStrip(config.LED_PIN, config.LED_COUNT, COLOUR_ORDER)
+    strip = PlasmaStrip(config.LED_PIN, LED_COUNT, COLOUR_ORDER)
 else:
     if COLOUR_ORDER == "RGB":
         neopixel.NeoPixel.ORDER = (0, 1, 2, 3)
-    strip = neopixel.NeoPixel(machine.Pin(config.LED_PIN), config.LED_COUNT)
+    strip = neopixel.NeoPixel(machine.Pin(config.LED_PIN), LED_COUNT)
 
 
 class ColourStatus:
@@ -227,7 +232,7 @@ def show(colours, offset=0):
 
 
 def fetch_colours():
-    url = intensity_url(time.time(), config.LED_COUNT)
+    url = intensity_url(time.time(), LED_COUNT)
     print("Fetching", url)
     gc.collect()
     response = requests.get(url, headers={"Accept": "application/json"}, timeout=20)
@@ -240,13 +245,13 @@ def fetch_colours():
     if not entries:
         raise RuntimeError("API returned no data")
     counts = {}
-    for entry in entries[-config.LED_COUNT:]:
+    for entry in entries[-LED_COUNT:]:
         index = (entry.get("intensity") or {}).get("index")
         counts[index] = counts.get(index, 0) + 1
     print("Periods by index:", counts)
     level = brightness()
     print("Brightness", level)
-    colours = colours_from_entries(entries, config.LED_COUNT, level)
+    colours = colours_from_entries(entries, LED_COUNT, level)
     latest = (entries[-1].get("intensity") or {}).get("index")
     del entries
     gc.collect()
@@ -357,6 +362,11 @@ def main():
     show([])  # clear whatever the string powered up showing
     first_show = True
     while True:
+        if control.restart:  # a new light count: the string is set up at start-up
+            print("Restarting for", control.led_count(), "lights")
+            show([])  # clear the old length first, in case the string got shorter
+            time.sleep(0.5)
+            machine.reset()
         mode = control.take()
         if mode == "carbon":
             if show_carbon(first_show):

@@ -78,6 +78,18 @@
     background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red); }
   .picker input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; }
 
+  .settings { display: grid; gap: 10px; padding: 14px; border-radius: 16px; background: var(--card); }
+  .settings b { font: 600 1.05rem/1.1 var(--font-ui); letter-spacing: .04em; text-transform: uppercase; }
+  .settings label { display: flex; justify-content: space-between; align-items: baseline; margin-top: 6px; font-weight: 500; }
+  .settings output { font: 600 1.05rem/1 var(--font-ui); color: var(--accent); }
+  .settings small { color: var(--muted); font-size: .8rem; line-height: 1.35; }
+  input[type="range"] { width: 100%; height: 36px; accent-color: var(--accent); }
+  .count-row { display: flex; gap: 8px; align-items: stretch; }
+  .count-row input { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 10px; border: 1.5px solid var(--muted);
+    background: transparent; color: inherit; font: 600 1.15rem/1 var(--font-ui); text-align: center; }
+  .step { width: 48px; border-radius: 10px; background: var(--card-on); font: 600 1.4rem/1 var(--font-ui); }
+  .count-row .connect { padding: 0 18px; }
+  .settings :disabled { opacity: .45; cursor: default; }
   .note { margin: 0; padding: 14px 16px; border-radius: 14px; background: var(--card); font-size: .9rem; }
   .note.warn { color: var(--warn); }
   .note[hidden] { display: none; }
@@ -122,6 +134,22 @@
     </div>
   </section>
 
+  <section class="settings" aria-label="Settings">
+    <b>Settings</b>
+    <label for="bright">Brightness <output id="brightOut">–</output></label>
+    <input type="range" id="bright" min="1" max="85" step="1" value="50" disabled>
+    <small id="brightNote">Lower is gentler on the eyes and the power supply.</small>
+
+    <label for="count">Number of lights <output id="hoursOut">–</output></label>
+    <div class="count-row">
+      <button class="step" type="button" id="less" aria-label="One fewer light" disabled>−</button>
+      <input type="number" id="count" min="1" max="300" step="1" inputmode="numeric" disabled>
+      <button class="step" type="button" id="more" aria-label="One more light" disabled>+</button>
+      <button class="connect" type="button" id="setCount" disabled>Set</button>
+    </div>
+    <small>Each light is one half-hour, newest at the end of the string, so 100 lights show the last 50 hours. Setting a new number restarts the lights; reconnect after about 30 seconds.</small>
+  </section>
+
   <footer>The choice is kept on the lights, so it stays after a power cut. <a href="/">What the colours mean</a></footer>
 </main>
 
@@ -129,6 +157,8 @@
 (function () {
   var SERVICE = "c4b0a7e0-5d1f-4c2a-9a37-1f0e6c3b2a10";   // same as control.py
   var MODE = "c4b0a7e1-5d1f-4c2a-9a37-1f0e6c3b2a10";
+  var SETTINGS = "c4b0a7e2-5d1f-4c2a-9a37-1f0e6c3b2a10";
+  var MAX_COUNT = 300;
 
   var link = document.getElementById("link");
   var statusEl = document.getElementById("status");
@@ -139,7 +169,16 @@
   var modeButtons = Array.prototype.slice.call(document.querySelectorAll(".mode"));
   var chips = Array.prototype.slice.call(document.querySelectorAll(".chip"));
 
-  var device = null, characteristic = null, busy = false, wanted = null;
+  var bright = document.getElementById("bright");
+  var brightOut = document.getElementById("brightOut");
+  var brightNote = document.getElementById("brightNote");
+  var countIn = document.getElementById("count");
+  var hoursOut = document.getElementById("hoursOut");
+  var settingControls = [bright, countIn, document.getElementById("less"),
+    document.getElementById("more"), document.getElementById("setCount")];
+
+  var device = null, characteristic = null, settingsChar = null, busy = false, wanted = null;
+  var boardCount = null;
 
   function setStatus(text, detail, on) {
     statusEl.textContent = text;
@@ -151,6 +190,41 @@
   function enable(on) {
     modeButtons.concat(chips).forEach(function (b) { b.disabled = !on; });
     custom.disabled = !on;
+    settingControls.forEach(function (c) { c.disabled = !on; });
+  }
+
+  function hoursText(n) {
+    var h = n / 2;
+    return n + " = " + (h === 1 ? "1 hour" : h + " hours");
+  }
+
+  // "count=150;brightness=40;max=56" from the board
+  function showSettings(text) {
+    var s = {};
+    text.split(";").forEach(function (part) {
+      var kv = part.split("=");
+      if (kv.length === 2) s[kv[0].trim()] = parseInt(kv[1], 10);
+    });
+    if (s.max) {
+      bright.max = s.max;
+      brightNote.textContent = s.max < 85
+        ? "Up to " + s.max + "% with " + s.count + " lights, to stay within the power supply."
+        : "Lower is gentler on the eyes and the power supply.";
+    }
+    if (s.brightness) { bright.value = s.brightness; brightOut.textContent = s.brightness + "%"; }
+    if (s.count) { boardCount = s.count; countIn.value = s.count; hoursOut.textContent = hoursText(s.count); }
+  }
+
+  function sendSettings(text) {
+    if (!settingsChar) return Promise.resolve();
+    return settingsChar.writeValue(new TextEncoder().encode(text)).catch(function (error) {
+      setStatus("Couldn't send that", error.message, device && device.gatt.connected);
+    });
+  }
+
+  function chosenCount() {
+    var n = Math.round(Number(countIn.value));
+    return isFinite(n) ? Math.min(MAX_COUNT, Math.max(1, n)) : boardCount || 100;
   }
 
   function showMode(mode) {
@@ -181,6 +255,7 @@
 
   function onDisconnected() {
     characteristic = null;
+    settingsChar = null;
     enable(false);
     setStatus("Disconnected", "Tap Connect to pick the lights again.", false);
   }
@@ -192,7 +267,15 @@
     return device.gatt.connect().then(function (server) {
       return server.getPrimaryService(SERVICE);
     }).then(function (service) {
-      return service.getCharacteristic(MODE);
+      return service.getCharacteristic(SETTINGS).then(function (sc) {
+        settingsChar = sc;
+        sc.addEventListener("characteristicvaluechanged", function (e) { showSettings(decode(e.target.value)); });
+        return sc.startNotifications().then(function () { return sc.readValue(); }).then(function (v) {
+          showSettings(decode(v));
+        });
+      }, function () {
+        settingsChar = null;   // lights running older code, without settings
+      }).then(function () { return service.getCharacteristic(MODE); });
     }).then(function (ch) {
       characteristic = ch;
       ch.addEventListener("characteristicvaluechanged", function (e) { showMode(decode(e.target.value)); });
@@ -223,6 +306,23 @@
   });
   chips.forEach(function (c) {
     c.addEventListener("click", function () { send("solid:" + c.dataset.colour); });
+  });
+  bright.addEventListener("input", function () { brightOut.textContent = bright.value + "%"; });
+  bright.addEventListener("change", function () { sendSettings("brightness=" + bright.value); });
+  countIn.addEventListener("input", function () { hoursOut.textContent = hoursText(chosenCount()); });
+  document.getElementById("less").addEventListener("click", function () {
+    countIn.value = Math.max(1, chosenCount() - 1); hoursOut.textContent = hoursText(chosenCount());
+  });
+  document.getElementById("more").addEventListener("click", function () {
+    countIn.value = Math.min(MAX_COUNT, chosenCount() + 1); hoursOut.textContent = hoursText(chosenCount());
+  });
+  document.getElementById("setCount").addEventListener("click", function () {
+    var n = chosenCount();
+    countIn.value = n;
+    if (n === boardCount) return;
+    sendSettings("count=" + n).then(function () {
+      setStatus("Restarting with " + n + " lights…", "Tap Connect again in about 30 seconds.", false);
+    });
   });
   custom.addEventListener("input", function () { send("solid:" + custom.value.slice(1).toLowerCase()); });
 
