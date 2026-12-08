@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Carbon Christmas Lights</title>
+<meta name="description" content="The carbon Christmas lights page, turned a quarter-turn anticlockwise for a portrait screen that can't be rotated.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<style>
+  /* The page is laid out for a landscape screen and sizes itself from the
+     window, so it runs in a frame that is landscape-shaped (the screen's
+     height wide, its width tall), turned a quarter-turn anticlockwise to fill
+     the portrait screen. */
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #053449; }
+  iframe { position: fixed; top: 0; left: 0; border: 0;
+    width: 100vh; height: 100vw;
+    transform-origin: 0 0; transform: translateY(100vh) rotate(-90deg); }
+</style>
+</head>
+<body>
+<iframe src="/" title="Carbon Christmas Lights"></iframe>
+</body>
+</html>

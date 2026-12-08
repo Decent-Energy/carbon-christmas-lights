@@ -36,6 +36,10 @@ RETRY_DELAY_S = 60          # wait after a failed update
 SETTLE_S = 90               # wait after a period starts before asking for it
 NTP_RESYNC_S = 12 * 60 * 60
 REWRITE_S = 5              # resend the held colours this often (see hold)
+EXTERNAL_REWRITE_S = getattr(config, "RESEND_SECONDS", 60)
+                           # less often on an external supply: no USB dips to recover from,
+                           # and each resend is a chance for a weak data line to garble them
+REPAIR_S = 1               # resend this long after a phone connects or leaves
 
 # Colours as (red, green, blue) at full brightness, by API index.
 INDEX_COLOURS = {
@@ -311,7 +315,8 @@ def hold(seconds):
     computer's USB port, and only light again when they get fresh data.
     Returns early if a new mode arrives from the phone."""
     deadline = time.ticks_add(time.ticks_ms(), int(seconds * 1000))
-    next_write = time.ticks_add(time.ticks_ms(), REWRITE_S * 1000)
+    every = EXTERNAL_REWRITE_S if control.external_supply() else REWRITE_S
+    next_write = time.ticks_add(time.ticks_ms(), every * 1000)
     while not control.changed:
         remaining = time.ticks_diff(deadline, time.ticks_ms())
         if remaining <= 0:
@@ -321,9 +326,14 @@ def hold(seconds):
             control.restyle = False
             if _carbon["indexes"] is not None:
                 show(carbon_colours())
+        if getattr(control, "repair", False):   # the radio was busy: resend soon, in case it garbled the string
+            control.repair = False
+            soon = time.ticks_add(time.ticks_ms(), REPAIR_S * 1000)
+            if time.ticks_diff(next_write, soon) > 0:
+                next_write = soon
         if time.ticks_diff(time.ticks_ms(), next_write) >= 0:
             strip.write()
-            next_write = time.ticks_add(time.ticks_ms(), REWRITE_S * 1000)
+            next_write = time.ticks_add(time.ticks_ms(), every * 1000)
 
 
 def animate(colours, seconds=None):

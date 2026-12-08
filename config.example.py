@@ -5,6 +5,9 @@
 WIFI_SSID = "your-network-name"
 WIFI_PASSWORD = "your-wifi-password"
 WIFI_COUNTRY = "GB"
+# Optional: more networks to fall back on, tried in order after the one above
+# when it's out of range or won't let the board join.
+# WIFI_NETWORKS = [("second-network", "its-password")]
 
 LED_PIN = 15         # GP15: the board's DA screw terminal -> string data wire
 LED_COUNT = 100      # LEDs on the string, one per half-hour period
@@ -15,6 +18,11 @@ COLOUR_ORDER = "RGB" # this string is RGB; use "GRB" if test_leds.py shows red a
 # Optional: after each update the pattern slides in from the board end, newest
 # half-hour first, then holds. Seconds it takes, whatever the string's length.
 # SLIDE_SECONDS = 3             # 0 for no slide
+
+# Optional: on an external supply (set on the phone) the held colours are
+# resent this often, to repair any glitch; every 5 s on USB power. They are
+# also resent a second after a phone connects or leaves.
+# RESEND_SECONDS = 60
 
 # Optional, Plasma only: the status light shows the newest half-hour's colour.
 # STATUS_COLOUR = True          # False: plain green light, on while updates work

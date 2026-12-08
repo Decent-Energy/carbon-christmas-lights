@@ -66,6 +66,8 @@ mode = "carbon"
 changed = False     # set when the phone picks a new mode; cleared by take()
 restart = False     # set when the phone picks a new light count
 restyle = False     # set when the brightness or supply changes: redraw at the new brightness
+repair = False      # set when a phone connects or leaves: resend the colours shortly after,
+                    # in case the radio's burst of traffic garbled the string
 _saved = {}         # "count", "brightness", "amps" and "end" chosen on the phone
 
 
@@ -303,12 +305,14 @@ class _Peripheral:
                 pass
 
     def _irq(self, event, data):
-        global mode, changed
+        global mode, changed, repair
         if event == _IRQ_CENTRAL_CONNECT:
             self._connections.add(data[0])
+            repair = True
         elif event == _IRQ_CENTRAL_DISCONNECT:
             self._connections.discard(data[0])
             self._advertise()
+            repair = True
         elif event == _IRQ_GATTS_WRITE and data[1] == self._mode:
             text = bytes(self._ble.gatts_read(self._mode)).decode().strip().lower()
             if valid(text) and text != mode:

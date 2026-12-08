@@ -119,7 +119,19 @@ def _print_error(error):
 
 # --- WiFi and WebREPL -------------------------------------------------------
 
+def wifi_networks():
+    """The networks to try, in order: WIFI_SSID first, then any in
+    WIFI_NETWORKS, a list of (name, password) pairs in config.py."""
+    networks = [(config.WIFI_SSID, config.WIFI_PASSWORD)]
+    for entry in getattr(config, "WIFI_NETWORKS", ()):
+        if entry and entry[0] not in [n for n, _ in networks]:
+            networks.append((entry[0], entry[1]))
+    return networks
+
+
 def connect_wifi(timeout_s=30):
+    """Join the first network on the list that's in range. Raises if none
+    can be joined."""
     if wlan.isconnected():
         return
     rp2.country(getattr(config, "WIFI_COUNTRY", "GB"))
@@ -128,16 +140,28 @@ def connect_wifi(timeout_s=30):
     except Exception:
         pass  # older firmware: reachable by IP address only
     wlan.active(True)
-    wlan.connect(config.WIFI_SSID, config.WIFI_PASSWORD)
-    deadline = time.time() + timeout_s
-    while not wlan.isconnected():
-        if time.time() > deadline:
-            radio_off()   # the next try starts the radio afresh, not from a stuck join
-            raise RuntimeError("WiFi connection timed out")
-        status_led.toggle()
-        time.sleep(0.25)
-    status_led.on()
-    print("WiFi connected:", wlan.ifconfig()[0])
+    networks = wifi_networks()
+    if len(networks) > 1:
+        try:   # skip networks that aren't in range; if the scan fails, try them all
+            seen = [entry[0].decode() for entry in wlan.scan()]
+            networks = [n for n in networks if n[0] in seen] or networks
+        except Exception as error:
+            print("WiFi scan failed:", error)
+    for name, password in networks:
+        wlan.connect(name, password)
+        deadline = time.time() + timeout_s
+        while not wlan.isconnected() and time.time() < deadline:
+            status_led.toggle()
+            time.sleep(0.25)
+        if wlan.isconnected():
+            status_led.on()
+            print("WiFi connected to %s: %s" % (name, wlan.ifconfig()[0]))
+            return
+        print("Couldn't join", name)
+        radio_off()   # the next try starts the radio afresh, not from a stuck join
+        wlan.active(True)
+    radio_off()
+    raise RuntimeError("WiFi connection timed out")
 
 
 def radio_off():
