@@ -32,7 +32,7 @@ MODES = ("carbon", "rainbow", "twinkle", "fire", "christmas", "solid", "off", "f
 MODE_FILE = "mode.txt"
 SETTINGS_FILE = "settings.txt"
 
-MAX_COUNT = 300          # 150 hours; more would strain the board's memory
+MAX_COUNT = 500          # 250 hours; 400 periods measured at ~160 KB of the board's ~410 KB free
 MAX_AMPS = 100
 BOARD_AMPS = 3           # the Plasma's USB-C input
 MAX_BRIGHTNESS = 0.85    # the most on the board's own supply: 100 lights at this level fit in 3 A
@@ -50,8 +50,9 @@ _IRQ_CENTRAL_DISCONNECT = 2
 _IRQ_GATTS_WRITE = 3
 
 mode = "carbon"
-changed = False     # set when the phone picks a new mode or brightness; cleared by take()
+changed = False     # set when the phone picks a new mode; cleared by take()
 restart = False     # set when the phone picks a new light count
+restyle = False     # set when the brightness or supply changes: redraw at the new brightness
 _saved = {}         # "count", "brightness" and "amps" chosen on the phone
 
 
@@ -145,16 +146,16 @@ def _parse(text):
 
 def apply_settings(text):
     """Take new settings from the phone. Returns True if anything changed."""
-    global changed, restart
+    global changed, restart, restyle
     new = _parse(text)
     if "amps" in new and new["amps"] != supply_amps():
         _saved["amps"] = new["amps"]
-        changed = True   # the brightness limit moves with the supply
+        restyle = True   # the brightness limit moves with the supply
     else:
         new.pop("amps", None)
     if "brightness" in new and new["brightness"] != brightness():
         _saved["brightness"] = min(new["brightness"], max_brightness(new.get("count")))
-        changed = True   # show the current mode again at the new brightness
+        restyle = True   # redraw the current mode at the new brightness
     if "count" in new and new["count"] != led_count():
         _saved["count"] = new["count"]
         restart = changed = True   # the string is set up once, at start-up

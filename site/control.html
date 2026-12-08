@@ -168,7 +168,7 @@
     <label for="count">Number of lights <output id="hoursOut">–</output></label>
     <div class="count-row">
       <button class="step" type="button" id="less" aria-label="One fewer light" disabled>−</button>
-      <input type="number" id="count" min="1" max="300" step="1" inputmode="numeric" disabled>
+      <input type="number" id="count" min="1" max="500" step="1" inputmode="numeric" disabled>
       <button class="step" type="button" id="more" aria-label="One more light" disabled>+</button>
       <button class="connect" type="button" id="setCount" disabled>Set</button>
     </div>
@@ -199,7 +199,7 @@
   var SERVICE = "c4b0a7e0-5d1f-4c2a-9a37-1f0e6c3b2a10";   // same as control.py
   var MODE = "c4b0a7e1-5d1f-4c2a-9a37-1f0e6c3b2a10";
   var SETTINGS = "c4b0a7e2-5d1f-4c2a-9a37-1f0e6c3b2a10";
-  var MAX_COUNT = 300;
+  var MAX_COUNT = 500;
 
   var link = document.getElementById("link");
   var statusEl = document.getElementById("status");
@@ -344,10 +344,7 @@
     setStatus("Disconnected", "Tap Connect to pick the lights again.", false);
   }
 
-  function attach(dev) {
-    device = dev;
-    device.addEventListener("gattserverdisconnected", onDisconnected);
-    setStatus("Connecting to " + (device.name || "the lights") + "…", "", false);
+  function setup() {
     return device.gatt.connect().then(function (server) {
       return server.getPrimaryService(SERVICE);
     }).then(function (service) {
@@ -357,7 +354,8 @@
         return sc.startNotifications().then(function () { return sc.readValue(); }).then(function (v) {
           showSettings(decode(v));
         });
-      }, function () {
+      }, function (error) {
+        if (error.name !== "NotFoundError") throw error;
         settingsChar = null;   // lights running older code, without settings
       }).then(function () { return service.getCharacteristic(MODE); });
     }).then(function (ch) {
@@ -368,6 +366,23 @@
       showMode(decode(value));
       enable(true);
       setStatus("Connected to " + (device.name || "the lights"), "Tap a pattern; it changes in a moment.", true);
+    });
+  }
+
+  // The link can drop part-way through connecting, e.g. while the lights
+  // restart after an update, so try again a couple of times before giving up.
+  function attach(dev, tries) {
+    tries = tries || 0;
+    if (device !== dev) {
+      device = dev;
+      device.addEventListener("gattserverdisconnected", onDisconnected);
+    }
+    setStatus((tries ? "Trying again to reach " : "Connecting to ") + (device.name || "the lights") + "…", "", false);
+    return setup().catch(function (error) {
+      if (tries < 3 && error.name !== "NotFoundError" && error.name !== "SecurityError") {
+        return new Promise(function (r) { setTimeout(r, 2000); }).then(function () { return attach(dev, tries + 1); });
+      }
+      throw error;
     });
   }
 

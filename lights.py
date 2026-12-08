@@ -167,6 +167,7 @@ COLOUR_ORDER = getattr(config, "COLOUR_ORDER", "GRB")
 
 LED_COUNT = control.led_count()   # set on the phone, or config.LED_COUNT
 strip = Strip(config.LED_PIN, LED_COUNT, COLOUR_ORDER)
+strip.write()   # clear every position at once: a string on its own supply may show noise from start-up
 
 
 class ColourStatus:
@@ -268,13 +269,20 @@ def fetch_colours():
         index = (entry.get("intensity") or {}).get("index")
         counts[index] = counts.get(index, 0) + 1
     print("Periods by index:", counts)
-    level = brightness()
-    print("Brightness", level)
-    colours = colours_from_entries(entries, LED_COUNT, level)
+    _carbon["indexes"] = [(entry.get("intensity") or {}).get("index") for entry in entries[-LED_COUNT:]]
     latest = (entries[-1].get("intensity") or {}).get("index")
     del entries
     gc.collect()
-    return colours, latest
+    print("Brightness", brightness())
+    return carbon_colours(), latest
+
+
+_carbon = {"indexes": None}   # the latest periods' indexes, to redraw at a new brightness
+
+
+def carbon_colours():
+    level = brightness()
+    return [scale(INDEX_COLOURS.get(index, OFF), level) for index in _carbon["indexes"]]
 
 
 def hold(seconds):
@@ -289,6 +297,10 @@ def hold(seconds):
         if remaining <= 0:
             return
         web.sleep(min(remaining, 250) / 1000)
+        if control.restyle:   # new brightness from the phone: redraw now
+            control.restyle = False
+            if _carbon["indexes"] is not None:
+                show(carbon_colours())
         if time.ticks_diff(time.ticks_ms(), next_write) >= 0:
             strip.write()
             next_write = time.ticks_add(time.ticks_ms(), REWRITE_S * 1000)
@@ -299,6 +311,9 @@ def animate(colours, loops, delay_s):
         for offset in range(len(strip)):
             if control.changed:
                 return
+            if control.restyle:
+                control.restyle = False
+                colours = carbon_colours()
             show(colours, offset)
             web.sleep(delay_s)
     show(colours)  # settle with the oldest period on the first LED
@@ -314,6 +329,9 @@ def run_pattern(mode, seconds):
     deadline = time.ticks_add(time.ticks_ms(), int(seconds * 1000))
     step = 0
     while not control.changed and time.ticks_diff(deadline, time.ticks_ms()) > 0:
+        if control.restyle:   # new brightness from the phone: same pattern, redrawn brighter or dimmer
+            control.restyle = False
+            pattern = effects.PATTERNS[name](len(strip), brightness(), arg)
         pattern.frame(strip, step)
         strip.write()
         step += 1

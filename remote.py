@@ -5,6 +5,7 @@ difference handled here is the status light.
 
 main.py calls launch(), which:
 
+0. loads the lights program, which clears the string,
 1. joins WiFi,
 2. starts WebREPL if config.WEBREPL_PASSWORD is set, so files can be pushed
    to the Pico over the local network,
@@ -277,6 +278,19 @@ def _count_start():
 # --- start-up ---------------------------------------------------------------
 
 def launch(module="lights"):
+    _count_start()
+
+    # Load the program first: it sets up the string and clears it, so a string
+    # on its own power supply doesn't show random colours while WiFi joins.
+    program = None
+    try:
+        program = __import__(module)
+    except Exception as error:
+        _print_error(error)
+        if roll_back():
+            time.sleep(1)
+            machine.reset()
+
     try:
         connect_wifi()
     except Exception as error:
@@ -286,16 +300,16 @@ def launch(module="lights"):
     except Exception as error:
         print("WebREPL not started:", error)
 
-    _count_start()
     check_for_update()
 
-    try:
-        __import__(module).main()
-    except Exception as error:
-        _print_error(error)
-        if roll_back():
-            time.sleep(1)
-            machine.reset()
+    if program:
+        try:
+            program.main()
+        except Exception as error:
+            _print_error(error)
+            if roll_back():
+                time.sleep(1)
+                machine.reset()
 
     # The program has stopped and there is no earlier version to go back to.
     status_led.off()
