@@ -66,6 +66,7 @@ mode = "carbon"
 changed = False     # set when the phone picks a new mode; cleared by take()
 restart = False     # set when the phone picks a new light count
 restyle = False     # set when the brightness or supply changes: redraw at the new brightness
+replay = False      # set when the phone asks to see the start-up slide again
 repair = False      # set when a phone connects or leaves: resend the colours shortly after,
                     # in case the radio's burst of traffic garbled the string
 _saved = {}         # "count", "brightness", "amps" and "end" chosen on the phone
@@ -305,7 +306,7 @@ class _Peripheral:
                 pass
 
     def _irq(self, event, data):
-        global mode, changed, repair
+        global mode, changed, repair, replay
         if event == _IRQ_CENTRAL_CONNECT:
             self._connections.add(data[0])
             repair = True
@@ -315,6 +316,11 @@ class _Peripheral:
             repair = True
         elif event == _IRQ_GATTS_WRITE and data[1] == self._mode:
             text = bytes(self._ble.gatts_read(self._mode)).decode().strip().lower()
+            if text == "replay":   # run the start-up slide again; from another mode, carbon slides in anyway
+                if mode == "carbon":
+                    replay = True
+                else:
+                    text = "carbon"
             if valid(text) and text != mode:
                 mode = text
                 changed = True

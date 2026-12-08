@@ -40,6 +40,7 @@ EXTERNAL_REWRITE_S = getattr(config, "RESEND_SECONDS", 60)
                            # less often on an external supply: no USB dips to recover from,
                            # and each resend is a chance for a weak data line to garble them
 REPAIR_S = 1               # resend this long after a phone connects or leaves
+SEND_GAP_MS = 30           # gap between the two sends of held colours; 406 lights take ~12 ms
 
 # Colours as (red, green, blue) at full brightness, by API index.
 INDEX_COLOURS = {
@@ -154,7 +155,10 @@ class Strip:
         for i in range(self._length):
             self._buf[i] = colour
 
-    def write(self):
+    def write(self, twice=False):
+        """Send the colours. With `twice`, send them again 30 ms later: busy
+        WiFi or Bluetooth can garble a send, and the second one replaces it
+        before it can be seen. For held colours, not for animation frames."""
         buf, length = self._buf, self._length
         for i in range(max(length, self._used)):
             if i >= length:
@@ -163,6 +167,9 @@ class Strip:
             self._set(i, r, g, b)
         self._used = length
         self._send()
+        if twice:
+            time.sleep_ms(SEND_GAP_MS)
+            self._send()
 
 
 COLOUR_ORDER = getattr(config, "COLOUR_ORDER", "GRB")
@@ -245,12 +252,12 @@ def set_clock():
     print("Clock set: %04d-%02d-%02d %02d:%02d:%02d UTC" % time.gmtime()[:6])
 
 
-def show(colours, offset=0):
+def show(colours, offset=0, twice=False):
     n = len(strip)
     strip.fill(OFF)
     for i, colour in enumerate(colours):
         strip[(i + offset) % n] = colour
-    strip.write()
+    strip.write(twice)
 
 
 def fetch_colours():
@@ -325,14 +332,19 @@ def hold(seconds):
         if control.restyle:   # new brightness from the phone: redraw now
             control.restyle = False
             if _carbon["indexes"] is not None:
-                show(carbon_colours())
+                show(carbon_colours(), twice=True)
+        if getattr(control, "replay", False):   # the phone asked to see the slide again
+            control.replay = False
+            if _carbon["indexes"] is not None:
+                animate(carbon_colours())
+                next_write = time.ticks_add(time.ticks_ms(), every * 1000)
         if getattr(control, "repair", False):   # the radio was busy: resend soon, in case it garbled the string
             control.repair = False
             soon = time.ticks_add(time.ticks_ms(), REPAIR_S * 1000)
             if time.ticks_diff(next_write, soon) > 0:
                 next_write = soon
         if time.ticks_diff(time.ticks_ms(), next_write) >= 0:
-            strip.write()
+            strip.write(True)
             next_write = time.ticks_add(time.ticks_ms(), every * 1000)
 
 
@@ -355,7 +367,7 @@ def animate(colours, seconds=None):
         shown = min(n, shown + step)
         show(colours[n - shown:])    # the newest `shown`, from the first light
         web.sleep(SLIDE_FRAME_S)
-    show(colours)  # settle with the oldest period on the first LED
+    show(colours, twice=True)  # settle with the oldest period on the first LED
 
 
 def run_pattern(mode, seconds):
