@@ -101,8 +101,14 @@
     background: transparent; color: inherit; font: 500 1rem/1.2 var(--font-body); color-scheme: dark light; }
   .when-row .connect { padding: 0 18px; }
   .when-row[hidden] { display: none; }
+  .layout-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .settings label.mini { display: grid; gap: 4px; margin: 0; font-size: .8rem; color: var(--muted); }
+  .mini input { width: 100%; padding: 10px 8px; border-radius: 10px; border: 1.5px solid var(--muted);
+    background: transparent; color: var(--text); font: 600 1.1rem/1 var(--font-ui); text-align: center; }
+  #setLayout { padding: 12px; }
   .find-n { flex: 1; display: grid; place-items: center; border-radius: 10px; box-shadow: inset 0 0 0 1.5px var(--muted);
     font: 600 1.6rem/1 var(--font-ui); }
+  .settings.finder.on { box-shadow: inset 0 0 0 2.5px var(--accent); }
   .finder.on .find-n { box-shadow: inset 0 0 0 2.5px var(--accent); color: var(--accent); }
   .actions { display: flex; gap: 8px; }
   .actions button { flex: 1; padding: 12px; }
@@ -128,6 +134,19 @@
     <span class="dot"></span>
     <p><span id="status">Not connected</span><small id="detail">Stand within about 10 metres of the lights.</small></p>
     <button class="connect" id="connect" type="button">Connect</button>
+  </section>
+
+  <section class="settings" aria-label="Newest light">
+    <b>Newest light shows <output id="whenOut">–</output></b>
+    <div class="seg" role="group" aria-label="Newest light shows">
+      <button class="ghost" type="button" data-when="live" aria-pressed="true" disabled>Live<br>latest half-hour</button>
+      <button class="ghost" type="button" data-when="fixed" aria-pressed="false" disabled>A date<br>you choose</button>
+    </div>
+    <div class="when-row" id="whenRow" hidden>
+      <input type="datetime-local" id="when" step="1800" aria-label="Date and time of the newest light" disabled>
+      <button class="connect" type="button" id="setWhen" disabled>Set</button>
+    </div>
+    <small id="whenNote">The string works back from the newest light, one half-hour per light. Dates go back to 2018; up to a day ahead uses the forecast.</small>
   </section>
 
   <section class="modes" aria-label="What the lights show">
@@ -177,18 +196,16 @@
       <button class="step" type="button" id="more" aria-label="One more light" disabled>+</button>
       <button class="connect" type="button" id="setCount" disabled>Set</button>
     </div>
-    <small>Each light is one half-hour, newest at the end of the string, so 100 lights show the last 50 hours. Setting a new number restarts the lights; reconnect after about 30 seconds.</small>
+    <small>Every light on the string, including any dark lead. Setting a new number restarts the lights; reconnect after about 30 seconds.</small>
 
-    <label>Newest light shows <output id="whenOut">–</output></label>
-    <div class="seg" role="group" aria-label="Newest light shows">
-      <button class="ghost" type="button" data-when="live" aria-pressed="true" disabled>Live<br>latest half-hour</button>
-      <button class="ghost" type="button" data-when="fixed" aria-pressed="false" disabled>A date<br>you choose</button>
+    <label>Layout <output id="layoutOut">–</output></label>
+    <div class="layout-grid">
+      <label class="mini">Days of history<input type="number" id="histDays" min="0" max="10" step="0.5" inputmode="decimal" disabled></label>
+      <label class="mini">Now lights<input type="number" id="nowN" min="0" max="60" step="1" inputmode="numeric" disabled></label>
+      <label class="mini">Gap<input type="number" id="gapN" min="0" max="10" step="1" inputmode="numeric" disabled></label>
     </div>
-    <div class="when-row" id="whenRow" hidden>
-      <input type="datetime-local" id="when" step="1800" aria-label="Date and time of the newest light" disabled>
-      <button class="connect" type="button" id="setWhen" disabled>Set</button>
-    </div>
-    <small id="whenNote">The string works back from the newest light, one half-hour per light. Dates go back to 2018; up to a day ahead uses the forecast.</small>
+    <button class="connect" type="button" id="setLayout" disabled>Set layout</button>
+    <small id="layoutNote">From the board end: lights left over stay dark, as a lead to the tree; then the history, oldest first, one light per half-hour; the gap; and the now lights at the far end, all in the current half-hour's colour. 0 days of history fills the string.</small>
   </section>
 
   <section class="settings finder" id="finder" aria-label="Find the end of the string">
@@ -207,7 +224,14 @@
     </div>
   </section>
 
-  <footer>The choice is kept on the lights, so it stays after a power cut. <a href="/">What the colours mean</a></footer>
+  <section class="settings finder" id="tagger" aria-label="Day tags">
+    <b>Where the day tags go</b>
+    <small>Lights the light for each whole day back from now in bright white, the now lights green, and the history very faintly, so you can tie the tags on. From the far end: Now, Yesterday, 2 days ago and so on. The tags stay right as time moves on, because the colours move under them.</small>
+    <small id="tagsList"></small>
+    <button class="ghost" type="button" id="tagsToggle" disabled>Show tag places</button>
+  </section>
+
+  <footer>The choice is kept on the lights, so it stays after a power cut. <a href="/">What the colours mean</a> · <a href="/tags">Printable day tags</a></footer>
 </main>
 
 <script>
@@ -251,6 +275,16 @@
   settingControls = settingControls.concat(stepButtons, [findToggle, findUse], supplyButtons,
     [ampsIn, document.getElementById("setAmps")], whenButtons, [whenIn, document.getElementById("setWhen")]);
 
+  var histDays = document.getElementById("histDays");
+  var nowN = document.getElementById("nowN");
+  var gapN = document.getElementById("gapN");
+  var layoutOut = document.getElementById("layoutOut");
+  var tagger = document.getElementById("tagger");
+  var tagsToggle = document.getElementById("tagsToggle");
+  var tagsList = document.getElementById("tagsList");
+  settingControls = settingControls.concat([histDays, nowN, gapN, document.getElementById("setLayout"), tagsToggle]);
+  var showingTags = false;
+
   var device = null, characteristic = null, settingsChar = null, busy = false, wanted = null;
   var boardCount = null, finding = false, findAt = null, lastMode = "carbon";
 
@@ -265,6 +299,19 @@
     modeButtons.concat(chips).forEach(function (b) { b.disabled = !on; });
     custom.disabled = !on;
     settingControls.forEach(function (c) { c.disabled = !on; });
+  }
+
+  // the same sums as layout() and day_marks() in control.py
+  function layoutOf(s) {
+    var total = s.count || 0, now = Math.min(s.now || 0, total);
+    var gap = now ? Math.min(s.gap || 0, total - now) : 0, room = total - now - gap;
+    var history = Math.min(s.hist || room, room);
+    return { total: total, lead: room - history, history: history, gap: gap, now: now };
+  }
+  function dayMarks(lay) {
+    var newest = lay.lead + lay.history - 1, out = [];
+    for (var day = 1; newest - (48 * day - 1) >= lay.lead; day++) out.push(newest - (48 * day - 1));
+    return out;
   }
 
   function hoursText(n) {
@@ -288,7 +335,7 @@
         whenIn.value = toLocalInput(d);
         whenOut.textContent = d.toLocaleString([], { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
         if (s.count) {
-          var from = new Date((s.end - s.count * 1800) * 1000);
+          var from = new Date((s.end - layoutOf(s).history * 1800) * 1000);
           whenNote.textContent = "The string shows " + from.toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) +
             " to " + whenOut.textContent + ", oldest at the board.";
         }
@@ -314,8 +361,19 @@
     }
     if (s.brightness) { bright.value = s.brightness; brightOut.textContent = s.brightness + "%"; }
     if (s.count) {
-      boardCount = s.count; countIn.value = s.count; hoursOut.textContent = hoursText(s.count);
+      boardCount = s.count; countIn.value = s.count; hoursOut.textContent = s.count + " lights";
       if (!finding) { findAt = s.count; findN.textContent = s.count; }
+      var lay = layoutOf(s);
+      histDays.value = s.hist ? s.hist / 48 : 0;
+      nowN.value = s.now || 0;
+      gapN.value = s.gap || 0;
+      layoutOut.textContent = (lay.lead ? lay.lead + " dark · " : "") + lay.history + " history" +
+        (lay.now ? " · " + lay.gap + " gap · " + lay.now + " now" : "");
+      var names = dayMarks(lay).map(function (m, i) {
+        return "light " + (m + 1) + ": " + (i === 0 ? "Yesterday" : (i + 1) + " days ago");
+      });
+      if (lay.now) names.unshift("lights " + (lay.total - lay.now + 1) + "–" + lay.total + ": Now");
+      tagsList.textContent = names.length ? "Tags: " + names.join(" · ") : "Not enough history for a whole day yet.";
     }
   }
 
@@ -338,14 +396,17 @@
   }
 
   function showMode(mode) {
+    showingTags = mode === "tags";
     if (mode.indexOf("find:") === 0) {
       finding = true;
       findAt = parseInt(mode.slice(5), 10);
       findN.textContent = findAt;
     } else {
       finding = false;
-      lastMode = mode;
+      if (!showingTags) lastMode = mode;
     }
+    tagger.classList.toggle("on", showingTags);
+    tagsToggle.textContent = showingTags ? "Stop showing" : "Show tag places";
     finder.classList.toggle("on", finding);
     findToggle.textContent = finding ? "Stop" : "Start";
     var name = mode.split(":")[0], colour = mode.split(":")[1] || "";
@@ -501,6 +562,15 @@
     var end = Math.ceil(t / 1800000) * 1800;   // round up to the end of that half-hour, in seconds
     sendSettings("end=" + end);
   });
+  document.getElementById("setLayout").addEventListener("click", function () {
+    var days = Number(histDays.value), now = Math.round(Number(nowN.value)), gap = Math.round(Number(gapN.value));
+    if (!(days >= 0 && days <= 10 && now >= 0 && now <= 60 && gap >= 0 && gap <= 10)) {
+      layoutOut.textContent = "check the numbers";
+      return;
+    }
+    sendSettings("hist=" + Math.round(days * 48) + ";now=" + now + ";gap=" + gap);
+  });
+  tagsToggle.addEventListener("click", function () { send(showingTags ? lastMode : "tags"); });
   stepButtons.forEach(function (b) {
     b.addEventListener("click", function () {
       findAt = Math.min(MAX_COUNT, Math.max(1, (findAt || boardCount || 100) + Number(b.dataset.step)));

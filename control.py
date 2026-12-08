@@ -4,14 +4,19 @@ The board advertises a Bluetooth Low Energy service that control.html (hosted
 with the explainer page) connects to from Chrome on Android. It has two
 characteristics:
 
-- mode: a name such as "rainbow", "solid:ff8800" for one colour, or
-  "find:120" to light only light 120 while finding the end of the string.
-  Kept in mode.txt (except find), so it survives a restart.
+- mode: a name such as "rainbow", "solid:ff8800" for one colour,
+  "find:120" to light only light 120 while finding the end of the string, or
+  "tags" to light the lights where the day tags go. Kept in mode.txt (except
+  find and tags), so it survives a restart.
 - settings: "count=150" (lights on the string, one half-hour each),
   "brightness=40" (per cent of full output) or "amps=20" (the lights run from
   an external supply of that many amps; 0 for the board's own USB-C) or
   "end=1796700000" (the newest light shows the half-hour ending at this UTC
-  time, in seconds since 1970; 0 for live, the latest half-hour). Kept in
+  time, in seconds since 1970; 0 for live, the latest half-hour), and the
+  layout: "hist=336" (half-hours of history; 0 fills the string), "now=20"
+  (lights at the far end showing the current half-hour; 0 for none) and
+  "gap=1" (unlit lights between the history and the now group). Lights left
+  over at the board end stay dark, as a lead to the tree. Kept in
   settings.txt, overriding LED_COUNT and BRIGHTNESS in config.py. The board
   answers with all of them, e.g. "count=150;brightness=40;amps=0;max=56",
   where max is the highest brightness the supply allows for that many lights.
@@ -30,12 +35,16 @@ try:
 except ImportError:  # firmware without Bluetooth: the saved choices still apply
     bluetooth = None
 
-MODES = ("carbon", "rainbow", "twinkle", "fire", "christmas", "solid", "off", "find")
+MODES = ("carbon", "rainbow", "twinkle", "fire", "christmas", "solid", "off", "find", "tags")
+UNSAVED = ("find", "tags")   # setup aids: a restart goes back to the last real mode
 MODE_FILE = "mode.txt"
 SETTINGS_FILE = "settings.txt"
 
 MAX_COUNT = 500          # 250 hours; 400 periods measured at ~160 KB of the board's ~410 KB free
 MAX_AMPS = 100
+MAX_NOW = 60
+MAX_GAP = 10
+PERIODS_PER_DAY = 48
 EARLIEST_END = 1514764800   # 2018-01-01: the Carbon Intensity API's history starts in late 2017
 LATEST_END = 4102444800     # 2100: the board's clock may not be set yet when settings load
 BOARD_AMPS = 3           # the Plasma's USB-C input
@@ -87,7 +96,7 @@ def take():
     global changed
     if changed:
         changed = False
-        if not mode.startswith("find"):
+        if mode.partition(":")[0] not in UNSAVED:
             _write(MODE_FILE, mode)
     return mode
 
@@ -101,6 +110,30 @@ def led_count():
 def supply_amps():
     """The external supply's amps, or 0 when the lights run from the board."""
     return _saved.get("amps", 0)
+
+
+def layout():
+    """Where things go on the string, from the board end: a dark lead, the
+    history (oldest first), a gap, then the now group at the far end."""
+    total = led_count()
+    now = min(_saved.get("now", 0), total)
+    gap = min(_saved.get("gap", 0), total - now) if now else 0
+    room = total - now - gap
+    history = min(_saved.get("hist", 0) or room, room)
+    return {"total": total, "lead": room - history, "history": history, "gap": gap, "now": now}
+
+
+def day_marks():
+    """Lights (from 0) showing the half-hour that started 1, 2, 3... days
+    before the current one, newest first: where the day tags go."""
+    lay = layout()
+    newest = lay["lead"] + lay["history"] - 1   # the half-hour just before the current one
+    marks = []
+    day = 1
+    while newest - (PERIODS_PER_DAY * day - 1) >= lay["lead"]:
+        marks.append(newest - (PERIODS_PER_DAY * day - 1))
+        day += 1
+    return marks
 
 
 def end_time():
@@ -131,8 +164,10 @@ def brightness():
 
 
 def settings_text():
-    return "count=%d;brightness=%d;amps=%d;max=%d;end=%d" % (
-        led_count(), round(brightness() * 100), supply_amps(), int(max_brightness() * 100), end_time())
+    lay = layout()
+    return "count=%d;brightness=%d;amps=%d;max=%d;end=%d;hist=%d;now=%d;gap=%d" % (
+        led_count(), round(brightness() * 100), supply_amps(), int(max_brightness() * 100), end_time(),
+        lay["history"] if _saved.get("hist") else 0, lay["now"], lay["gap"])
 
 
 def _parse(text):
@@ -152,6 +187,12 @@ def _parse(text):
             found["amps"] = number
         elif key == "end" and (number == 0 or EARLIEST_END <= number <= LATEST_END):
             found["end"] = number
+        elif key == "hist" and 0 <= number <= MAX_COUNT:
+            found["hist"] = number
+        elif key == "now" and 0 <= number <= MAX_NOW:
+            found["now"] = number
+        elif key == "gap" and 0 <= number <= MAX_GAP:
+            found["gap"] = number
     return found
 
 
@@ -169,6 +210,12 @@ def apply_settings(text):
         changed = True   # fetch and show the new stretch of time
     else:
         new.pop("end", None)
+    for key in ("hist", "now", "gap"):
+        if key in new and new[key] != _saved.get(key, 0):
+            _saved[key] = new[key]
+            changed = True   # fetch and lay out the string again
+        else:
+            new.pop(key, None)
     if "brightness" in new and new["brightness"] != brightness():
         _saved["brightness"] = min(new["brightness"], max_brightness(new.get("count")))
         restyle = True   # redraw the current mode at the new brightness
@@ -178,8 +225,9 @@ def apply_settings(text):
     else:
         new.pop("count", None)
     if new:
-        _write(SETTINGS_FILE, "count=%d;brightness=%d;amps=%d;end=%d" % (
-            led_count(), round(brightness() * 100), supply_amps(), end_time()))
+        _write(SETTINGS_FILE, "count=%d;brightness=%d;amps=%d;end=%d;hist=%d;now=%d;gap=%d" % (
+            led_count(), round(brightness() * 100), supply_amps(), end_time(),
+            _saved.get("hist", 0), _saved.get("now", 0), _saved.get("gap", 0)))
         print("Settings from phone:", settings_text())
     return bool(new)
 
@@ -232,7 +280,7 @@ class _Peripheral:
             ((bluetooth.UUID(SERVICE_UUID),
               ((bluetooth.UUID(MODE_UUID), flags), (bluetooth.UUID(SETTINGS_UUID), flags))),))
         self._ble.gatts_set_buffer(self._mode, 32)
-        self._ble.gatts_set_buffer(self._settings, 100)
+        self._ble.gatts_set_buffer(self._settings, 128)
         self._ble.gatts_write(self._mode, mode.encode())
         self._ble.gatts_write(self._settings, settings_text().encode())
         self._connections = set()

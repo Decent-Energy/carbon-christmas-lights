@@ -250,8 +250,16 @@ def show(colours, offset=0):
 
 
 def fetch_colours():
-    # the newest light is the latest half-hour, or the one ending at the time set on the phone
-    url = intensity_url(control.end_time() or time.time(), LED_COUNT)
+    """Fetch the half-hours the layout needs: the history, plus the current
+    half-hour (a forecast) when there's a now group. Live, they end now; or at
+    the time set on the phone. Returns the string's colours and the newest
+    half-hour's index."""
+    lay = control.layout()
+    periods = lay["history"] + (1 if lay["now"] else 0)
+    end = control.end_time()
+    if not end:
+        end = time.time() + (PERIOD_S if lay["now"] else 0)   # include the half-hour in progress
+    url = intensity_url(end, periods)
     print("Fetching", url)
     gc.collect()
     response = requests.get(url, headers={"Accept": "application/json"}, timeout=20)
@@ -263,12 +271,11 @@ def fetch_colours():
         response.close()
     if not entries:
         raise RuntimeError("API returned no data")
+    _carbon["indexes"] = [(entry.get("intensity") or {}).get("index") for entry in entries[-periods:]]
     counts = {}
-    for entry in entries[-LED_COUNT:]:
-        index = (entry.get("intensity") or {}).get("index")
+    for index in _carbon["indexes"]:
         counts[index] = counts.get(index, 0) + 1
-    print("Periods by index:", counts)
-    _carbon["indexes"] = [(entry.get("intensity") or {}).get("index") for entry in entries[-LED_COUNT:]]
+    print("Periods by index:", counts, "| layout:", lay)
     latest = (entries[-1].get("intensity") or {}).get("index")
     del entries
     gc.collect()
@@ -280,8 +287,22 @@ _carbon = {"indexes": None}   # the latest periods' indexes, to redraw at a new 
 
 
 def carbon_colours():
+    """One colour per light, laid out as control.layout() says: a dark lead,
+    the history oldest first, a dark gap, then the now group."""
     level = brightness()
-    return [scale(INDEX_COLOURS.get(index, OFF), level) for index in _carbon["indexes"]]
+    lay = control.layout()
+    indexes = _carbon["indexes"]
+    frame = [OFF] * lay["total"]
+    if lay["now"] and indexes:
+        now = scale(INDEX_COLOURS.get(indexes[-1], OFF), level)
+        for i in range(lay["total"] - lay["now"], lay["total"]):
+            frame[i] = now
+        indexes = indexes[:-1]
+    history = indexes[-lay["history"]:] if lay["history"] else []
+    start = lay["lead"] + lay["history"] - len(history)   # short data: oldest lights stay dark
+    for k, index in enumerate(history):
+        frame[start + k] = scale(INDEX_COLOURS.get(index, OFF), level)
+    return frame
 
 
 def hold(seconds):

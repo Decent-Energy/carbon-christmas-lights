@@ -134,6 +134,32 @@ class Find:
         strip[self.target] = self.white
 
 
+class Tags:
+    """Where to tie the day tags: the light for each whole day back from now
+    bright white, the now group green, the history very dim so you can see
+    where it runs, and the lead and gap off."""
+    DELAY_S = 1
+
+    def __init__(self, count, level, arg):
+        import control
+        self.lay = control.layout()
+        self.marks = control.day_marks()
+        level = max(level, 0.3)
+        self.mark = scaled((255, 255, 255), level)
+        self.dim = scaled(WARM_WHITE, level * 0.06)
+        self.now = scaled((0, 255, 0), level * 0.5)
+
+    def frame(self, strip, step):
+        lay = self.lay
+        strip.fill((0, 0, 0))
+        for i in range(lay["lead"], lay["lead"] + lay["history"]):
+            strip[i] = self.dim
+        for i in range(lay["total"] - lay["now"], lay["total"]):
+            strip[i] = self.now
+        for i in self.marks:
+            strip[i] = self.mark
+
+
 PATTERNS = {
     "rainbow": Rainbow,
     "twinkle": Twinkle,
@@ -142,4 +168,5 @@ PATTERNS = {
     "solid": Solid,
     "off": Off,
     "find": Find,
+    "tags": Tags,
 }
