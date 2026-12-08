@@ -27,13 +27,11 @@ import effects  # the patterns other than the carbon display
 import web     # serves index.html, the page that explains the lights
 
 PERIOD_S = 30 * 60          # the API reports in half-hour periods
-# After each update the pattern runs round the string, then holds still: a
-# longer show at power-up, a quick loop at each half-hourly refresh.
-# config.py can override any of these.
-STARTUP_SCROLL_LOOPS = getattr(config, "STARTUP_SCROLL_LOOPS", 4)
-STARTUP_SCROLL_DELAY_S = getattr(config, "STARTUP_SCROLL_DELAY", 0.05)   # 4 loops of 100: about 20 s
-REFRESH_SCROLL_LOOPS = getattr(config, "REFRESH_SCROLL_LOOPS", 1)
-REFRESH_SCROLL_DELAY_S = getattr(config, "REFRESH_SCROLL_DELAY", 0.05)   # 1 loop of 100: about 5 s
+# After each update the pattern slides in from the board end, newest
+# half-hour first, taking about SLIDE_S whatever the length of the string,
+# then holds still. config.py can change it (0 for no slide).
+SLIDE_S = getattr(config, "SLIDE_SECONDS", 3)
+SLIDE_FRAME_S = 0.04
 RETRY_DELAY_S = 60          # wait after a failed update
 SETTLE_S = 90               # wait after a period starts before asking for it
 NTP_RESYNC_S = 12 * 60 * 60
@@ -252,7 +250,8 @@ def show(colours, offset=0):
 
 
 def fetch_colours():
-    url = intensity_url(time.time(), LED_COUNT)
+    # the newest light is the latest half-hour, or the one ending at the time set on the phone
+    url = intensity_url(control.end_time() or time.time(), LED_COUNT)
     print("Fetching", url)
     gc.collect()
     response = requests.get(url, headers={"Accept": "application/json"}, timeout=20)
@@ -306,16 +305,25 @@ def hold(seconds):
             next_write = time.ticks_add(time.ticks_ms(), REWRITE_S * 1000)
 
 
-def animate(colours, loops, delay_s):
-    for _ in range(loops):
-        for offset in range(len(strip)):
-            if control.changed:
-                return
-            if control.restyle:
-                control.restyle = False
-                colours = carbon_colours()
-            show(colours, offset)
-            web.sleep(delay_s)
+def animate(colours, seconds=None):
+    """Slide the pattern in from the first light: the newest half-hour enters
+    there and travels to the last light, the older ones following it, until
+    every light is in place. Moves several lights a step on a long string, so
+    it takes about `seconds` whatever the length."""
+    seconds = SLIDE_S if seconds is None else seconds
+    n = len(colours)
+    frames = max(1, int(seconds / SLIDE_FRAME_S))
+    step = max(1, -(-n // frames))   # lights moved per frame, rounded up
+    shown = 0
+    while seconds > 0 and shown < n:
+        if control.changed:
+            return
+        if control.restyle:
+            control.restyle = False
+            colours = carbon_colours()
+        shown = min(n, shown + step)
+        show(colours[n - shown:])    # the newest `shown`, from the first light
+        web.sleep(SLIDE_FRAME_S)
     show(colours)  # settle with the oldest period on the first LED
 
 
@@ -357,7 +365,7 @@ def network_chores():
     remote.check_for_update()  # restarts the Pico if it installs new code
 
 
-def show_carbon(startup):
+def show_carbon():
     """Fetch the latest periods, show them and hold them until just after the
     next half-hour starts. Returns True once it has shown fresh data."""
     try:
@@ -371,10 +379,7 @@ def show_carbon(startup):
 
     remote.confirm()  # a full refresh worked, so keep any newly installed code
     status_ok(latest)
-    if startup:
-        animate(colours, STARTUP_SCROLL_LOOPS, STARTUP_SCROLL_DELAY_S)
-    else:
-        animate(colours, REFRESH_SCROLL_LOOPS, REFRESH_SCROLL_DELAY_S)
+    animate(colours)
 
     # Hold the display until shortly after the next half-hour begins.
     now = time.time()
@@ -400,7 +405,6 @@ def show_pattern(mode):
 def main():
     control.start()
     show([])  # clear whatever the string powered up showing
-    first_show = True
     while True:
         if control.restart:  # a new light count: the string is set up at start-up
             print("Restarting for", control.led_count(), "lights")
@@ -409,8 +413,7 @@ def main():
             machine.reset()
         mode = control.take()
         if mode == "carbon":
-            if show_carbon(first_show):
-                first_show = False
+            show_carbon()
         else:
             show_pattern(mode)
 

@@ -12,11 +12,9 @@ BRIGHTNESS = 0.5     # 0.0 to 0.85; the board's USB-C input is limited to 3 A
 USB_BRIGHTNESS = 0.2 # used instead while a computer, not a charger, is on the USB port
 COLOUR_ORDER = "RGB" # this string is RGB; use "GRB" if test_leds.py shows red and green swapped
 
-# Optional: how the pattern runs round the string after an update, then holds.
-# STARTUP_SCROLL_LOOPS = 4      # at power-up
-# STARTUP_SCROLL_DELAY = 0.05   # seconds per step: 4 loops of 100 LEDs is about 20 s
-# REFRESH_SCROLL_LOOPS = 1      # at each half-hourly refresh (0 for none)
-# REFRESH_SCROLL_DELAY = 0.05
+# Optional: after each update the pattern slides in from the board end, newest
+# half-hour first, then holds. Seconds it takes, whatever the string's length.
+# SLIDE_SECONDS = 3             # 0 for no slide
 
 # Optional, Plasma only: the status light shows the newest half-hour's colour.
 # STATUS_COLOUR = True          # False: plain green light, on while updates work

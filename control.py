@@ -9,7 +9,9 @@ characteristics:
   Kept in mode.txt (except find), so it survives a restart.
 - settings: "count=150" (lights on the string, one half-hour each),
   "brightness=40" (per cent of full output) or "amps=20" (the lights run from
-  an external supply of that many amps; 0 for the board's own USB-C). Kept in
+  an external supply of that many amps; 0 for the board's own USB-C) or
+  "end=1796700000" (the newest light shows the half-hour ending at this UTC
+  time, in seconds since 1970; 0 for live, the latest half-hour). Kept in
   settings.txt, overriding LED_COUNT and BRIGHTNESS in config.py. The board
   answers with all of them, e.g. "count=150;brightness=40;amps=0;max=56",
   where max is the highest brightness the supply allows for that many lights.
@@ -34,6 +36,8 @@ SETTINGS_FILE = "settings.txt"
 
 MAX_COUNT = 500          # 250 hours; 400 periods measured at ~160 KB of the board's ~410 KB free
 MAX_AMPS = 100
+EARLIEST_END = 1514764800   # 2018-01-01: the Carbon Intensity API's history starts in late 2017
+LATEST_END = 4102444800     # 2100: the board's clock may not be set yet when settings load
 BOARD_AMPS = 3           # the Plasma's USB-C input
 MAX_BRIGHTNESS = 0.85    # the most on the board's own supply: 100 lights at this level fit in 3 A
 # Brightness x lights each amp allows, from that: fewer lights or a bigger
@@ -53,7 +57,7 @@ mode = "carbon"
 changed = False     # set when the phone picks a new mode; cleared by take()
 restart = False     # set when the phone picks a new light count
 restyle = False     # set when the brightness or supply changes: redraw at the new brightness
-_saved = {}         # "count", "brightness" and "amps" chosen on the phone
+_saved = {}         # "count", "brightness", "amps" and "end" chosen on the phone
 
 
 # --- the mode ---------------------------------------------------------------
@@ -99,6 +103,11 @@ def supply_amps():
     return _saved.get("amps", 0)
 
 
+def end_time():
+    """The UTC time the newest light ends at, or 0 for live."""
+    return _saved.get("end", 0)
+
+
 def external_supply():
     return supply_amps() > 0
 
@@ -122,8 +131,8 @@ def brightness():
 
 
 def settings_text():
-    return "count=%d;brightness=%d;amps=%d;max=%d" % (
-        led_count(), round(brightness() * 100), supply_amps(), int(max_brightness() * 100))
+    return "count=%d;brightness=%d;amps=%d;max=%d;end=%d" % (
+        led_count(), round(brightness() * 100), supply_amps(), int(max_brightness() * 100), end_time())
 
 
 def _parse(text):
@@ -141,6 +150,8 @@ def _parse(text):
             found["brightness"] = number / 100
         elif key == "amps" and 0 <= number <= MAX_AMPS:
             found["amps"] = number
+        elif key == "end" and (number == 0 or EARLIEST_END <= number <= LATEST_END):
+            found["end"] = number
     return found
 
 
@@ -153,6 +164,11 @@ def apply_settings(text):
         restyle = True   # the brightness limit moves with the supply
     else:
         new.pop("amps", None)
+    if "end" in new and new["end"] != end_time():
+        _saved["end"] = new["end"]
+        changed = True   # fetch and show the new stretch of time
+    else:
+        new.pop("end", None)
     if "brightness" in new and new["brightness"] != brightness():
         _saved["brightness"] = min(new["brightness"], max_brightness(new.get("count")))
         restyle = True   # redraw the current mode at the new brightness
@@ -162,8 +178,8 @@ def apply_settings(text):
     else:
         new.pop("count", None)
     if new:
-        _write(SETTINGS_FILE, "count=%d;brightness=%d;amps=%d" % (
-            led_count(), round(brightness() * 100), supply_amps()))
+        _write(SETTINGS_FILE, "count=%d;brightness=%d;amps=%d;end=%d" % (
+            led_count(), round(brightness() * 100), supply_amps(), end_time()))
         print("Settings from phone:", settings_text())
     return bool(new)
 
@@ -216,7 +232,7 @@ class _Peripheral:
             ((bluetooth.UUID(SERVICE_UUID),
               ((bluetooth.UUID(MODE_UUID), flags), (bluetooth.UUID(SETTINGS_UUID), flags))),))
         self._ble.gatts_set_buffer(self._mode, 32)
-        self._ble.gatts_set_buffer(self._settings, 64)
+        self._ble.gatts_set_buffer(self._settings, 100)
         self._ble.gatts_write(self._mode, mode.encode())
         self._ble.gatts_write(self._settings, settings_text().encode())
         self._connections = set()

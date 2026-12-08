@@ -96,6 +96,11 @@
   .amps-row { align-items: center; }
   .amps-row span { color: var(--muted); }
   .amps-row[hidden] { display: none; }
+  .when-row { display: flex; gap: 8px; }
+  .when-row input { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 10px; border: 1.5px solid var(--muted);
+    background: transparent; color: inherit; font: 500 1rem/1.2 var(--font-body); color-scheme: dark light; }
+  .when-row .connect { padding: 0 18px; }
+  .when-row[hidden] { display: none; }
   .find-n { flex: 1; display: grid; place-items: center; border-radius: 10px; box-shadow: inset 0 0 0 1.5px var(--muted);
     font: 600 1.6rem/1 var(--font-ui); }
   .finder.on .find-n { box-shadow: inset 0 0 0 2.5px var(--accent); color: var(--accent); }
@@ -173,6 +178,17 @@
       <button class="connect" type="button" id="setCount" disabled>Set</button>
     </div>
     <small>Each light is one half-hour, newest at the end of the string, so 100 lights show the last 50 hours. Setting a new number restarts the lights; reconnect after about 30 seconds.</small>
+
+    <label>Newest light shows <output id="whenOut">–</output></label>
+    <div class="seg" role="group" aria-label="Newest light shows">
+      <button class="ghost" type="button" data-when="live" aria-pressed="true" disabled>Live<br>latest half-hour</button>
+      <button class="ghost" type="button" data-when="fixed" aria-pressed="false" disabled>A date<br>you choose</button>
+    </div>
+    <div class="when-row" id="whenRow" hidden>
+      <input type="datetime-local" id="when" step="1800" aria-label="Date and time of the newest light" disabled>
+      <button class="connect" type="button" id="setWhen" disabled>Set</button>
+    </div>
+    <small id="whenNote">The string works back from the newest light, one half-hour per light. Dates go back to 2018; up to a day ahead uses the forecast.</small>
   </section>
 
   <section class="settings finder" id="finder" aria-label="Find the end of the string">
@@ -227,8 +243,13 @@
   var ampsRow = document.getElementById("ampsRow");
   var ampsIn = document.getElementById("amps");
   var supplyNote = document.getElementById("supplyNote");
+  var whenButtons = Array.prototype.slice.call(document.querySelectorAll("[data-when]"));
+  var whenRow = document.getElementById("whenRow");
+  var whenIn = document.getElementById("when");
+  var whenOut = document.getElementById("whenOut");
+  var whenNote = document.getElementById("whenNote");
   settingControls = settingControls.concat(stepButtons, [findToggle, findUse], supplyButtons,
-    [ampsIn, document.getElementById("setAmps")]);
+    [ampsIn, document.getElementById("setAmps")], whenButtons, [whenIn, document.getElementById("setWhen")]);
 
   var device = null, characteristic = null, settingsChar = null, busy = false, wanted = null;
   var boardCount = null, finding = false, findAt = null, lastMode = "carbon";
@@ -258,6 +279,24 @@
       var kv = part.split("=");
       if (kv.length === 2) s[kv[0].trim()] = parseInt(kv[1], 10);
     });
+    if ("end" in s) {
+      var fixed = s.end > 0;
+      whenButtons.forEach(function (b) { b.setAttribute("aria-pressed", String((b.dataset.when === "fixed") === fixed)); });
+      whenRow.hidden = !fixed;
+      if (fixed) {
+        var d = new Date(s.end * 1000);
+        whenIn.value = toLocalInput(d);
+        whenOut.textContent = d.toLocaleString([], { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+        if (s.count) {
+          var from = new Date((s.end - s.count * 1800) * 1000);
+          whenNote.textContent = "The string shows " + from.toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) +
+            " to " + whenOut.textContent + ", oldest at the board.";
+        }
+      } else {
+        whenOut.textContent = "now";
+        whenNote.textContent = "The string works back from the newest light, one half-hour per light. Dates go back to 2018; up to a day ahead uses the forecast.";
+      }
+    }
     if ("amps" in s) {
       var ext = s.amps > 0;
       supplyButtons.forEach(function (b) { b.setAttribute("aria-pressed", String((b.dataset.supply === "external") === ext)); });
@@ -278,6 +317,12 @@
       boardCount = s.count; countIn.value = s.count; hoursOut.textContent = hoursText(s.count);
       if (!finding) { findAt = s.count; findN.textContent = s.count; }
     }
+  }
+
+  // datetime-local wants "YYYY-MM-DDTHH:MM" in the phone's own time zone
+  function toLocalInput(d) {
+    function two(n) { return (n < 10 ? "0" : "") + n; }
+    return d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate()) + "T" + two(d.getHours()) + ":" + two(d.getMinutes());
   }
 
   function sendSettings(text) {
@@ -435,6 +480,26 @@
     var a = Math.round(Number(ampsIn.value));
     if (!(a >= 1 && a <= 100)) { supplyNote.textContent = "Enter the supply's rating, 1 to 100 amps."; return; }
     sendSettings("amps=" + a);
+  });
+  whenButtons.forEach(function (b) {
+    b.addEventListener("click", function () {
+      if (b.dataset.when === "live") { sendSettings("end=0"); return; }
+      whenButtons.forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
+      whenRow.hidden = false;           // pick the date, then Set
+      if (!whenIn.value) whenIn.value = toLocalInput(new Date());
+      whenIn.max = toLocalInput(new Date(Date.now() + 24 * 3600 * 1000));
+      whenIn.min = "2018-01-01T00:00";
+    });
+  });
+  document.getElementById("setWhen").addEventListener("click", function () {
+    var t = new Date(whenIn.value).getTime();
+    if (!isFinite(t)) { whenNote.textContent = "Pick a date and time first."; return; }
+    if (t < Date.UTC(2018, 0, 1) || t > Date.now() + 24 * 3600 * 1000) {
+      whenNote.textContent = "Pick a time between 1 January 2018 and a day from now.";
+      return;
+    }
+    var end = Math.ceil(t / 1800000) * 1800;   // round up to the end of that half-hour, in seconds
+    sendSettings("end=" + end);
   });
   stepButtons.forEach(function (b) {
     b.addEventListener("click", function () {
