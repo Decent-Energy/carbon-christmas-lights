@@ -431,7 +431,9 @@ def main():
             print("Restarting for", control.led_count(), "lights")
             show([])  # clear the old length first, in case the string got shorter
             time.sleep(0.5)
-            machine.reset()
+            # leave WiFi cleanly so the router lets the board straight back in;
+            # boards with an older remote.py (it never updates itself) just reset
+            getattr(remote, "restart", machine.reset)()
         mode = control.take()
         if mode == "carbon":
             show_carbon()

@@ -132,11 +132,38 @@ def connect_wifi(timeout_s=30):
     deadline = time.time() + timeout_s
     while not wlan.isconnected():
         if time.time() > deadline:
+            radio_off()   # the next try starts the radio afresh, not from a stuck join
             raise RuntimeError("WiFi connection timed out")
         status_led.toggle()
         time.sleep(0.25)
     status_led.on()
     print("WiFi connected:", wlan.ifconfig()[0])
+
+
+def radio_off():
+    """Leave the WiFi network properly and switch the radio off. Without the
+    goodbye, the router can keep the old connection open after a restart and
+    turn the board away for minutes when it tries to join again."""
+    try:
+        wlan.disconnect()
+    except Exception:
+        pass
+    try:
+        wlan.active(False)
+    except Exception:
+        pass
+
+
+def restart():
+    """Restart the board, leaving WiFi and Bluetooth cleanly first."""
+    try:
+        import bluetooth
+        bluetooth.BLE().active(False)
+    except Exception:
+        pass
+    radio_off()
+    time.sleep(1)
+    machine.reset()
 
 
 def start_webrepl():
@@ -227,8 +254,7 @@ def check_for_update():
         print("Update check failed:", error)
         return
     print("Update installed; restarting")
-    time.sleep(1)
-    machine.reset()
+    restart()
 
 
 def confirm():
@@ -288,8 +314,7 @@ def launch(module="lights"):
     except Exception as error:
         _print_error(error)
         if roll_back():
-            time.sleep(1)
-            machine.reset()
+            restart()
 
     try:
         connect_wifi()
@@ -308,8 +333,7 @@ def launch(module="lights"):
         except Exception as error:
             _print_error(error)
             if roll_back():
-                time.sleep(1)
-                machine.reset()
+                restart()
 
     # The program has stopped and there is no earlier version to go back to.
     status_led.off()
